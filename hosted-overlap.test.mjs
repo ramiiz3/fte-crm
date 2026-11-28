@@ -13,7 +13,7 @@ test('Hosted overlapping deployments share data, coordinate requests, recover af
  async function stop(c,s='SIGTERM'){if(c&&c.exitCode===null&&c.signalCode===null){const done=once(c,'exit');c.kill(s);await done;}}
  async function call(s,route,method='GET',b,cookie=''){const r=await fetch(s.url+'/api/'+route,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==='GET'?{}:{'Content-Type':'application/json'})},...(b===undefined?{}:{body:JSON.stringify(b)})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
  try{const local=await start();assert.equal((await call(local,'setup','POST',{name:'Admin',email:'admin@example.test',password:pw})).status,201);await stop(local.child);
- const a=await start(true),b=await start(true);assert.equal((await call(a,'health')).data.version,'4.0.8');assert.equal((await call(b,'health')).status,200);assert.throws(()=>lockData(dir),/running process/);
+ const a=await start(true),b=await start(true);assert.equal((await call(a,'health')).data.version,'4.0.9');assert.equal((await call(b,'health')).status,200);assert.throws(()=>lockData(dir),/running process/);
  const login=await call(a,'login','POST',{email:'admin@example.test',password:pw});assert.equal(login.status,200);const c=login.cookie;
  // A held operation gate prevents a second process from entering an API operation, without blocking health.
  const release=await hostedGate(dir);let finished=false;const delayed=call(b,'bootstrap','GET',undefined,c).then(x=>{finished=true;return x;});try{await new Promise(r=>setTimeout(r,200));assert.equal(finished,false);assert.equal((await call(b,'health')).status,200);}finally{release();}assert.equal((await delayed).status,200);
