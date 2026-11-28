@@ -69,5 +69,6 @@
   "server.mjs",
   "studio.mjs",
   "studio.test.mjs",
+  "task-assignment.test.mjs",
   "test.mjs"
 ]
