@@ -3,13 +3,16 @@ export const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<'
 export function campaignHtml(c, address){
  const convert=s=>s.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}').replace(/\{\{\s*unsubscribe_url\s*\}\}/gi,'{{ unsubscribe }}');
  const content=c.format==='HTML'?convert(c.body):`<div style="font-family:Arial,sans-serif;line-height:1.6;white-space:pre-wrap">${convert(escapeHtml(c.body))}</div>`;
- const footer=`<p style="font-size:12px;color:#666">${escapeHtml(address)} · <a href="{{ unsubscribe }}">Unsubscribe</a></p>`;
+ const footer=`<p style="font-size:12px;color:#666">${address?escapeHtml(address)+' · ':''}<a href="{{ unsubscribe }}">Unsubscribe</a></p>`;
  return /<\/body\s*>/i.test(content)?content.replace(/<\/body\s*>/i,footer+'</body>'):content+footer;
+}
+export function missingBrevoSettings(env=process.env){
+ return ['BREVO_API_KEY','BREVO_SENDER_EMAIL'].filter(k=>!String(env[k]||'').trim()||(k==='BREVO_SENDER_EMAIL'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(env[k]).trim())));
 }
 export function config(env=process.env){
  const url=String(env.FTE_SUPABASE_URL||'').replace(/\/$/,'');
  const supabase=/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)&&!!env.FTE_SUPABASE_ANON_KEY;
- const brevo=!!(env.BREVO_API_KEY&&env.BREVO_SENDER_EMAIL&&env.BREVO_POSTAL_ADDRESS&&Number.isSafeInteger(Number(env.BREVO_FOLDER_ID))&&Number(env.BREVO_FOLDER_ID)>0);
+ const brevo=missingBrevoSettings(env).length===0;
  return {supabase,brevo,url};
 }
 export async function mailerSnapshot(email,password,env=process.env,request=fetch){
@@ -29,13 +32,36 @@ export async function mailerSnapshot(email,password,env=process.env,request=fetc
  }return {userId:token.user.id,...results};
 }
 export async function brevo(path,method='GET',body,env=process.env,request=fetch){
- const r=await request('https://api.brevo.com/v3/'+path,{method,headers:{'api-key':env.BREVO_API_KEY,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000),redirect:'error'});
- if(!r.ok){const e=Error('Brevo returned HTTP '+r.status+'. Check the provider dashboard before retrying.');e.providerStatus=r.status;throw e;}
+ const r=await request('https://api.brevo.com/v3/'+path,{method,headers:{'api-key':String(env.BREVO_API_KEY||'').trim(),'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000),redirect:'error'});
+ if(!r.ok){const e=Error('Brevo returned HTTP '+r.status+'. '+({401:'Check the REST API key and Brevo authorized IP settings.',403:'Check API permissions and authorized IP settings.',429:'Provider rate or credit limit reached.'}[r.status]||'Check the provider dashboard before retrying.'));e.providerStatus=r.status;throw e;}
  if(r.status===204)return {};return r.json();
+}
+const positiveId=v=>Number.isSafeInteger(Number(v))&&Number(v)>0;
+export async function resolveCampaignAddress(env=process.env,request=fetch,{required=true}={}){
+ const manual=String(env.BREVO_POSTAL_ADDRESS||'').trim();if(manual)return manual;
+ const account=await brevo('account','GET',undefined,env,request),a=account.address||{};
+ const address=[a.street,a.city,a.zipCode,a.country].map(v=>String(v||'').trim());
+ if(address[0]&&address[1]&&address[3])return address.filter(Boolean).join(', ');
+ if(required)throw Error('Add your business mailing address to your Brevo account profile before sending a marketing campaign.');
+ return '';
+}
+export async function resolveCampaignFolder(env=process.env,request=fetch){
+ const call=(p,m,b)=>brevo(p,m,b,env,request);
+ if(positiveId(env.BREVO_FOLDER_ID))return Number(env.BREVO_FOLDER_ID);
+ const name='FTE CRM Campaigns';
+ for(let offset=0;offset<10000;offset+=50){
+  const page=await call('contacts/folders?limit=50&offset='+offset);
+  if(!Array.isArray(page.folders))throw Error('Brevo did not return its folders.');
+  const found=page.folders.find(f=>f.name===name&&positiveId(f.id));if(found)return Number(found.id);
+  if(page.folders.length<50){const made=await call('contacts/folders','POST',{name});if(!positiveId(made.id))throw Error('Brevo did not return the new folder ID.');return Number(made.id);}
+ }
+ throw Error('Could not resolve a campaign folder.');
 }
 export async function createDraft(c,contacts,env=process.env,request=fetch,progress=()=>{}){
  const call=(p,m,b)=>brevo(p,m,b,env,request);
- const l=await call('contacts/lists','POST',{name:'FTE CRM '+c.id+' '+Date.now(),folderId:Number(env.BREVO_FOLDER_ID)});
+ const address=await resolveCampaignAddress(env,request),folderId=await resolveCampaignFolder(env,request);
+ const name='FTE CRM '+c.id+' '+Date.now();let l;
+ try{l=await call('contacts/lists','POST',{name,folderId});}catch(e){if(!positiveId(env.BREVO_FOLDER_ID)||![400,404].includes(e.providerStatus))throw e;const automatic=await resolveCampaignFolder({...env,BREVO_FOLDER_ID:''},request);if(automatic===folderId)throw e;l=await call('contacts/lists','POST',{name,folderId:automatic});}
  if(!Number.isSafeInteger(l.id)||l.id<1)throw Error('Brevo list ID missing.');progress({listId:l.id});
  let included=0,blocked=0;
  for(const contact of contacts){
@@ -47,14 +73,15 @@ export async function createDraft(c,contacts,env=process.env,request=fetch,progr
   included++;
  }
  if(!included)throw Error('No eligible contacts after provider suppression checks.');
- const result=await call('emailCampaigns','POST',{name:c.name,subject:c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}'),sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:env.BREVO_SENDER_EMAIL},htmlContent:campaignHtml(c,env.BREVO_POSTAL_ADDRESS),recipients:{listIds:[l.id]}});
+ const result=await call('emailCampaigns','POST',{name:c.name,subject:c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}'),sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:String(env.BREVO_SENDER_EMAIL||'').trim()},htmlContent:campaignHtml(c,address),recipients:{listIds:[l.id]}});
  if(!Number.isSafeInteger(result.id)||result.id<1)throw Error('Brevo campaign ID missing.');return {listId:l.id,campaignId:result.id,included,blocked};
 }
 
 // A test-only provider draft has no marketing recipients and is never queued for dispatch.
 export async function sendCampaignTest(c,email,env=process.env,request=fetch){
+ const address=await resolveCampaignAddress(env,request,{required:false});
  const subject=c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}');
- const draft=await brevo('emailCampaigns','POST',{name:('CRM TEST · '+c.name).slice(0,100),subject,sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:env.BREVO_SENDER_EMAIL},htmlContent:campaignHtml(c,env.BREVO_POSTAL_ADDRESS)},env,request);
+ const draft=await brevo('emailCampaigns','POST',{name:('CRM TEST · '+c.name).slice(0,100),subject,sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:String(env.BREVO_SENDER_EMAIL||'').trim()},htmlContent:campaignHtml(c,address)},env,request);
  if(!Number.isSafeInteger(draft.id)||draft.id<1)throw Error('Provider did not return a test draft ID');
  await brevo('emailCampaigns/'+draft.id+'/sendTest','POST',{emailTo:[email]},env,request);
  return {id:draft.id};
