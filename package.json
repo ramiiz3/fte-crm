@@ -16,6 +16,8 @@
     "cron": "node cron-tick.mjs"
   },
   "dependencies": {
+    "imapflow": "2.12.2",
+    "mailparser": "3.15.0",
     "nodemailer": "10.6.1"
   }
 }
