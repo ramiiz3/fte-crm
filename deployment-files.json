@@ -13,6 +13,7 @@
   "Start-on-Mac.command",
   "WEBSITE-INTEGRATION.md",
   "access.test.mjs",
+  "audience-management.test.mjs",
   "calendar.mjs",
   "calendar.test.mjs",
   "capture.mjs",
