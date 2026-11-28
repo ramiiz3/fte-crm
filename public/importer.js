@@ -1,0 +1,34 @@
+// Read local .xlsx files without external services or executing workbook formulas.
+export async function readWorkbook(file){
+ const a=new Uint8Array(await file.arrayBuffer()), v=new DataView(a.buffer), decoder=new TextDecoder();
+ const u16=p=>v.getUint16(p,true),u32=p=>v.getUint32(p,true);
+ let end=-1;for(let p=a.length-22;p>=Math.max(0,a.length-65557);p--)if(u32(p)===0x06054b50&&p+22+u16(p+20)===a.length){end=p;break;}
+ if(end<0||u16(end+4)||u16(end+6)||u16(end+10)>2000)throw Error('Unsupported or damaged Excel workbook');
+ const entries=new Map();let p=u32(end+16);for(let i=0;i<u16(end+10);i++){
+ if(p+46>a.length||u32(p)!==0x02014b50)throw Error('Invalid Excel archive');
+ const flags=u16(p+8),method=u16(p+10),size=u32(p+24),compressed=u32(p+20),nl=u16(p+28),extra=u16(p+30),comment=u16(p+32),offset=u32(p+42),name=decoder.decode(a.slice(p+46,p+46+nl));
+ if(flags&1)throw Error('Password-protected workbook is not supported');entries.set(name,{method,size,compressed,offset});p+=46+nl+extra+comment;
+ }
+ let total=0;async function xml(name){const e=entries.get(name);if(!e)throw Error('Workbook part missing: '+name);if(e.size>32e6||total+e.size>64e6)throw Error('Workbook expands beyond the safe size limit');const p=e.offset;if(p+30>a.length||u32(p)!==0x04034b50)throw Error('Invalid workbook entry');const start=p+30+u16(p+26)+u16(p+28);if(start+e.compressed>a.length)throw Error('Truncated workbook');let bytes=a.slice(start,start+e.compressed);if(e.method===8){const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();let chunks=[],n=0;try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>e.size||n>32e6)throw Error('Invalid decompressed size');chunks.push(value);}}finally{await reader.cancel().catch(()=>{});}bytes=new Uint8Array(n);let pos=0;for(const c of chunks){bytes.set(c,pos);pos+=c.length;}}else if(e.method!==0)throw Error('Unsupported workbook compression');if(bytes.length!==e.size)throw Error('Workbook size mismatch');total+=bytes.length;const doc=new DOMParser().parseFromString(decoder.decode(bytes),'application/xml');if(doc.querySelector('parsererror')||doc.doctype)throw Error('Invalid workbook XML');return doc;}
+ const nodes=(root,name)=>Array.from(root.getElementsByTagNameNS('*',name));const text=node=>nodes(node,'t').map(x=>x.textContent).join('');
+ const book=await xml('xl/workbook.xml'),rels=await xml('xl/_rels/workbook.xml.rels');const links=new Map(nodes(rels,'Relationship').filter(x=>!x.getAttribute('TargetMode')).map(x=>[x.getAttribute('Id'),x.getAttribute('Target')]));
+ const shared=entries.has('xl/sharedStrings.xml')?nodes(await xml('xl/sharedStrings.xml'),'si').map(text):[];
+ const sheets=nodes(book,'sheet').filter(x=>x.getAttribute('state')!=='hidden'&&x.getAttribute('state')!=='veryHidden').map(x=>({name:x.getAttribute('name'),target:links.get(x.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||x.getAttribute('r:id'))})).filter(x=>x.target);
+ if(!sheets.length)throw Error('No visible worksheets found');
+ return {names:sheets.map(x=>x.name),async rows(index){const s=sheets[index];if(!s)throw Error('Select a worksheet');const path=new URL(s.target,'https://local.invalid/xl/workbook.xml');if(path.origin!=='https://local.invalid'||!path.pathname.startsWith('/xl/worksheets/'))throw Error('Unsupported worksheet path');const doc=await xml(path.pathname.slice(1));const result=[];for(const row of nodes(doc,'row')){let cells=[];for(const c of nodes(row,'c')){const letters=(c.getAttribute('r')||'').match(/^[A-Z]+/)?.[0];let col=letters?[...letters].reduce((n,l)=>n*26+l.charCodeAt(0)-64,0)-1:cells.length;if(col>=200)throw Error('Maximum 200 worksheet columns supported');const t=c.getAttribute('t'),raw=nodes(c,'v')[0]?.textContent??'';cells[col]=t==='s'?(shared[Number(raw)]??''):t==='inlineStr'?text(c):t==='e'?'':t==='b'?(raw==='1'?'TRUE':'FALSE'):raw;}if(cells.some(x=>String(x??'').trim()))result.push(Array.from(cells,x=>x??''));if(result.length>20001)throw Error('Maximum 20,000 contact rows supported');}return result;}};
+}
+
+// Flexible import: detect common delimiters and headerless name/email lists.
+const looksEmail=v=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(String(v??'').trim());
+export function parseContactText(text){
+ text=String(text).replace(/^\ufeff/,'');if(!text.trim())throw Error('No contacts found');
+ const first=text.split(/\r?\n/).find(x=>x.trim())||'';let quoted=false;const counts={',':0,';':0,'\t':0};for(const c of first){if(c==='"')quoted=!quoted;else if(!quoted&&Object.hasOwn(counts,c))counts[c]++;}const delimiter=Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0];
+ if(!counts[delimiter])return text.split(/\r?\n/).filter(x=>x.trim()).map(x=>{const m=x.trim().match(/^(.*?)\s*<?([^\s<>]+@[^\s<>]+\.[^\s<>]+)>?$/);return m&&m[1].trim()?[m[1].trim(),m[2]]:[x.trim()];});
+ const rows=[];let row=[],cell='',q=false;const finish=()=>{row.push(cell);if(row.some(x=>x.trim()))rows.push(row);row=[];cell='';};for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'&&text[i+1]==='"'){cell+='"';i++;}else if(c==='"')q=false;else cell+=c;}else if(c==='"'&&!cell)q=true;else if(c===delimiter){row.push(cell);cell='';}else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;finish();}else cell+=c;}if(q)throw Error('Unclosed quoted field');finish();return rows;
+}
+export function detectContactColumns(rows,override=null){
+ if(!rows.length)throw Error('No contacts found');const first=rows[0].map(v=>String(v??'').trim()),norm=v=>v.toLowerCase().replace(/[_-]/g,' ').trim();const known=new Set(['name','full name','contact name','first name','last name','firstname','lastname','email','email address','e mail','e mail address','company','company name','organization','organisation','phone','phone number','mobile','title','job title','designation','linkedin','linkedin url','linkedin profile','country','industry','category','status','marketing status','marketingstatus','tags','notes','source','lead source','lead status','audience category','audience categories']);
+ const width=Math.max(...rows.slice(0,200).map(r=>r.length));const hasHeader=override??(!first.some(looksEmail)&&first.some(v=>known.has(norm(v))));const sample=(hasHeader?rows.slice(1,101):rows.slice(0,100));const guesses=Array(width).fill('');const scores=guesses.map((_,i)=>sample.filter(r=>looksEmail(r[i])).length);const best=scores.indexOf(Math.max(0,...scores));if(best>=0&&scores[best]>0)guesses[best]='email';
+ if(!hasHeader){const possible=guesses.map((_,i)=>i).filter(i=>i!==best&&sample.some(r=>String(r[i]??'').trim()&&!looksEmail(r[i])));if(possible.length===1)guesses[possible[0]]='name';}
+ const headers=Array.from({length:width},(_,i)=>guesses[i]||`Column ${i+1}`);return {hasHeader,headers,guesses};
+}

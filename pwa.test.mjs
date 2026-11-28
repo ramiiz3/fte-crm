@@ -1,0 +1,26 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {spawn} from 'node:child_process';import {once} from 'node:events';import {tmpdir} from 'node:os';import {join} from 'node:path';
+
+test('PWA manifest and assets are served without caching and included in deployment export',async()=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'fte-pwa-'));const env={...process.env};for(const k of Object.keys(env))if(/^(CRM_|BREVO_|FTE_|INBOX_|MAIL_|OPENAI_|RESEND_|SMTP_)/.test(k)||k==='NODE_ENV')delete env[k];
+ const child=spawn(process.execPath,['server.mjs'],{env:{...env,PORT:'0',CRM_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ try{const base=await new Promise((resolve,reject)=>{let out='',err='';const timer=setTimeout(()=>reject(Error('Startup timeout '+err)),8000);child.stdout.on('data',c=>{out+=c;const m=out.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.stderr.on('data',c=>err+=c);child.once('exit',()=>{clearTimeout(timer);reject(Error('Startup exited '+err));});});
+ const html=await fetch(base+'/');assert.equal(html.headers.get('cache-control'),'no-store');assert.match(await html.text(),/rel="manifest" href="\/manifest.webmanifest"/);
+ const r=await fetch(base+'/manifest.webmanifest');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/application\/manifest\+json/);const m=await r.json();assert.equal(m.display,'standalone');assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.equal(m.id,'/');const files=JSON.parse(fs.readFileSync('deployment-files.json','utf8'));
+ for(const icon of m.icons){const q=await fetch(base+icon.src);assert.equal(q.status,200);assert.equal(q.headers.get('content-type'),'image/png');const png=Buffer.from(await q.arrayBuffer());const [w,h]=icon.sizes.split('x').map(Number);assert.equal(png.readUInt32BE(16),w);assert.equal(png.readUInt32BE(20),h);assert.ok(files.includes('public'+icon.src));}assert.ok(m.icons.some(i=>i.purpose==='maskable'));
+ for(const path of ['/sw.js','/pwa.js']){const q=await fetch(base+path);assert.equal(q.status,200);assert.match(q.headers.get('content-type'),/javascript/);assert.equal(q.headers.get('cache-control'),'no-store');assert.ok(files.includes('public'+path));}
+ assert.equal((await fetch(base+'/api/bootstrap')).status,401);
+ }finally{if(child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill('SIGTERM');await done;}fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('PWA service worker never caches or intercepts CRM API data; only app root can show offline notice',async()=>{
+ const listeners={};let requested=0;let offline=false;let called=false;const origin='https://crm.example.test';
+ vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self:{location:{origin},addEventListener:(name,fn)=>listeners[name]=fn,skipWaiting:()=>{},clients:{claim:()=>Promise.resolve()}},URL,Response,fetch:async(req,opts)=>{requested++;assert.equal(opts.cache,'no-store');if(offline)throw Error('Offline');return new Response('fresh');},caches:new Proxy({},{get(){throw Error('Cache access forbidden');}})});
+ const dispatch=(url,method='GET',mode='navigate')=>{let response;listeners.fetch({request:{url:origin+url,method,mode},respondWith:p=>{called=true;response=p;}});return response;};
+ for(const [path,method,mode] of [['/api/bootstrap','GET','cors'],['/api/commercial/pdf?id=1','GET','navigate'],['/api/login','POST','cors'],['/app.js','GET','cors']]){called=false;assert.equal(dispatch(path,method,mode),undefined);assert.equal(called,false);}assert.equal(requested,0);
+ assert.equal(await (await dispatch('/')).text(),'fresh');offline=true;const fail=await dispatch('/');assert.equal(fail.status,503);assert.equal(fail.headers.get('cache-control'),'no-store');assert.match(await fail.text(),/Business records are not available offline/);
+});
+test('PWA install control prompts only after click, supports fallback and hides in standalone mode',async()=>{
+ const win={},doc={},media={matches:false,addEventListener:(n,f)=>media.change=f};const classes=new Set();const dialog={open:false,showModal(){this.open=true;}};const instructions={};let registered=0,prompted=0;
+ const context={window:{isSecureContext:true,matchMedia:()=>media,addEventListener:(n,f)=>win[n]=f},navigator:{userAgent:'Chrome',serviceWorker:{register:async(url,opts)=>{assert.equal(url,'/sw.js');assert.equal(opts.scope,'/');registered++;}}},document:{documentElement:{classList:{toggle:(n,b)=>b?classes.add(n):classes.delete(n),add:n=>classes.add(n)}},addEventListener:(n,f)=>doc[n]=f,getElementById:n=>n==='pwa-help'?dialog:instructions},console};
+ vm.runInNewContext(fs.readFileSync('public/pwa.js','utf8'),context);assert.equal(registered,1);const click=()=>doc.click({target:{closest:()=>({})},preventDefault(){}});await click();assert.equal(dialog.open,true);assert.match(instructions.textContent,/Chrome or Edge/);dialog.open=false;
+ win.beforeinstallprompt({preventDefault(){},prompt:async()=>{prompted++;},userChoice:Promise.resolve({outcome:'accepted'})});assert.equal(prompted,0);await click();assert.equal(prompted,1);win.appinstalled();assert.ok(classes.has('pwa-installed'));media.matches=true;media.change();assert.ok(classes.has('pwa-installed'));
+});

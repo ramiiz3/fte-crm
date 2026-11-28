@@ -1,0 +1,18 @@
+{
+  "name": "fte-crm",
+  "version": "4.0.1",
+  "private": true,
+  "description": "FutureTech Expo CRM",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "test": "node --test test.mjs marketing.test.mjs studio.test.mjs sequences.test.mjs intelligence.test.mjs commercial.test.mjs capture.test.mjs security.test.mjs access.test.mjs inbox.test.mjs profitability.test.mjs calendar.test.mjs ownership.test.mjs production.test.mjs pwa.test.mjs",
+    "restore": "node restore-backup.mjs",
+    "prepare:deployment": "node prepare-deployment.mjs",
+    "cron": "node cron-tick.mjs"
+  }
+}

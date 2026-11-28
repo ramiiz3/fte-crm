@@ -1,0 +1,12 @@
+# FTE CRM v3.5 — Employee access
+
+## Install and configure
+Install on the approved v3.4 folder with the server stopped. Sign in as Admin. Open Team management → Manage access (also under Settings & data). Add an account, select its role, then Manage to change Team Member permissions, disable/reactivate an account or reset its password. Existing Member accounts automatically use the restricted Team Member policy. Existing Admin accounts remain Admin; review them before giving staff access. Role, password and access changes revoke that account's sessions. The current administrator cannot edit their own role through this panel.
+
+## Access rules
+- Admin: all modules, security, backups, website connection credentials and user administration.
+- CEO: business, commercial and marketing operations; no security/backup/user administration or website token management. Record deletion remains limited in certain modules.
+- Accountant: financial records, invoice/payment operations and financial reports; other operational records read-only. No bulk marketing or administration.
+- Team Member: operational data (contacts, companies, events, tasks, registrations), non-financial opportunity stages, basic marketing/workflow summaries and operational dashboard. Contact editing/import, company editing, event editing (nonfinancial fields only), task editing and registration editing can be individually enabled or disabled by Admin. Event editing is off by default. Commercial API, invoices, sales values, revenue targets, payment records, backup access and sending/approval actions are blocked. Pipeline and marketing are read-only. Team members cannot grant new marketing consent. Built-in CSV export is hidden for Team Members.
+
+The restrictions are enforced at the server before handlers and in bootstrap response fields. This version is module-level, not per-contact, per-event or assigned-only row access. Team Members may read shared operational records. Do not place financial secrets in shared contact, task or registration notes or names. Disabling an export button cannot stop a user copying information they can already see. Existing downloads and screenshots cannot be revoked. Sign out of shared devices before handing them over. Recovery from a pre-v3.5 snapshot can restore old account roles and default permissions; review accounts after any restore. This local development release is not a completed production security audit.
