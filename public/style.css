@@ -72,3 +72,6 @@ dialog.email-composer{width:min(1340px,calc(100% - 32px));max-height:94vh}.email
 
 /* FTE PWA installation */
 .pwa-install{margin-block:8px}.login-panel .pwa-install{width:100%;justify-content:center;margin-top:12px}.sidebar .pwa-install{border:1px solid var(--line);color:var(--accent);margin-top:14px}.pwa-install svg{flex-shrink:0}html.pwa-installed .pwa-install{display:none!important}#pwa-help{max-width:min(480px,calc(100vw - 32px));color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}#pwa-help p{line-height:1.6}#pwa-help::backdrop{background:#080d20aa;backdrop-filter:blur(4px)}
+
+/* Destructive account actions, accessible in both themes. */
+.btn.danger{color:#fca5a5;border-color:#b453534f}.light .btn.danger{color:#b42334;border-color:#e3b4bb}.btn.danger:hover{background:#b4233418}

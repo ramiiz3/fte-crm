@@ -14,3 +14,5 @@ Automatic snapshots are created on first startup with an existing account (or af
 4. Restart with npm start and sign in again. Review restored user accounts and passwords (these also revert to the snapshot); reset any obsolete credentials. Reconcile later payments, contacts, marketing consent, daily sending allowance and external Brevo sends before restarting automation or website integration. External provider data cannot be rolled back by restoring SQLite.
 
 Only remove a stale data/.fte-running.lock after confirming its PID is no longer running. Never restore while the CRM is active. Keep backup files private.
+
+Hosted v4.0.3 also records live instances in `.fte-hosted-presence.sqlite` and serializes hosted operations with `.fte-hosted-operations.sqlite`. Leave these private files in place. The restore tool checks the hosted presence registry as well as the legacy PID lock; stop every instance before recovery.

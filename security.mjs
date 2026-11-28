@@ -5,7 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 export const tokenHash=t=>createHash('sha256').update(t).digest('hex');
 export const stamp=()=>new Date().toISOString();
 const bad=(status,message)=>{throw Object.assign(Error(message),{status})};
-export function lockData(dir){
+function legacyLockData(dir){
  fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.chmodSync(dir,0o700);
  const p=path.join(dir,'.fte-running.lock');
  // Serialize lock acquisition and stale-lock recovery. Never remove a live PID's lock.
@@ -23,6 +23,38 @@ export function lockData(dir){
  }finally{fs.rmdirSync(guard);}
  const release=()=>{try{if(fs.readFileSync(p,'utf8').trim()===String(process.pid))fs.unlinkSync(p)}catch{}};
  process.once('exit',release);return release;
+}
+// Hosted instances share a private SQLite coordination store. Offline tools take
+// the original exclusive lock only after checking every registered hosted PID.
+function registry(dir,fn){
+ fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.chmodSync(dir,0o700);
+ const file=path.join(dir,'.fte-hosted-presence.sqlite');const d=new DatabaseSync(file);
+ try{fs.chmodSync(file,0o600);d.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS instances(pid INTEGER PRIMARY KEY); BEGIN IMMEDIATE;');
+  for(const {pid} of d.prepare('SELECT pid FROM instances').all())if(!pidAlive(pid))d.prepare('DELETE FROM instances WHERE pid=?').run(pid);
+  const result=fn(d);d.exec('COMMIT');return result;
+ }catch(e){try{d.exec('ROLLBACK')}catch{}throw e;}finally{d.close();}
+}
+function pidAlive(pid){if(!Number.isSafeInteger(pid)||pid<=1)throw Error('Invalid CRM lock PID');try{process.kill(pid,0);return true;}catch(e){if(e.code==='ESRCH')return false;if(e.code==='EPERM')return true;throw e;}}
+export function lockData(dir){return registry(dir,d=>{const p=d.prepare('SELECT pid FROM instances LIMIT 1').get();if(p)throw Error('CRM data is locked by a running process (PID '+p.pid+'). Stop all hosted instances before offline maintenance.');return legacyLockData(dir);});}
+export function registerHosted(dir){
+ registry(dir,d=>{
+  const p=path.join(dir,'.fte-running.lock');
+  if(fs.existsSync(p)){const raw=fs.readFileSync(p,'utf8').trim();if(!/^\d+$/.test(raw))throw Error('Invalid legacy CRM lock PID');const pid=Number(raw);if(pidAlive(pid))throw Error('Legacy CRM process still running (PID '+pid+'). Stop the previous deployment once before starting v4.0.3.');fs.unlinkSync(p);}
+  if(fs.existsSync(p+'.acquire'))throw Error('Legacy CRM lock acquisition marker exists; verify all older processes have stopped.');
+  d.prepare('INSERT OR IGNORE INTO instances VALUES(?)').run(process.pid);
+ });
+ const release=()=>{try{registry(dir,d=>d.prepare('DELETE FROM instances WHERE pid=?').run(process.pid));}catch{}};
+ process.once('exit',release);return release;
+}
+// SQLite releases an OS-backed write lock if its owner crashes. Each hosted
+// operation owns a separate connection, so awaiting network I/O never permits
+// another request in this or another process to enter the critical section.
+export async function hostedGate(dir,waitMs=30000){
+ const file=path.join(dir,'.fte-hosted-operations.sqlite'),d=new DatabaseSync(file);let locked=false;
+ try{fs.chmodSync(file,0o600);d.exec('PRAGMA busy_timeout=0;');const until=Date.now()+waitMs;
+  for(;;){try{d.exec('BEGIN IMMEDIATE');locked=true;break;}catch(e){if(!/locked|busy/i.test(e.message))throw e;if(Date.now()>=until)bad(503,'CRM is busy; retry shortly. No operation was started.');await new Promise(r=>setTimeout(r,40+Math.floor(Math.random()*40)));}}
+  let closed=false;return ()=>{if(closed)return;closed=true;try{d.exec('ROLLBACK');}finally{d.close();}};
+ }catch(e){if(locked)try{d.exec('ROLLBACK')}catch{}d.close();throw e;}
 }
 export function checkDatabase(file){
  const d=new DatabaseSync(file,{readOnly:true});try{

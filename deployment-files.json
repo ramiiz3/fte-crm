@@ -24,6 +24,7 @@
   "configure-marketing.mjs",
   "cron-tick.mjs",
   "deployment-files.json",
+  "hosted-overlap.test.mjs",
   "inbox.mjs",
   "inbox.test.mjs",
   "intelligence-ai.mjs",
