@@ -75,3 +75,5 @@ dialog.email-composer{width:min(1340px,calc(100% - 32px));max-height:94vh}.email
 
 /* Destructive account actions, accessible in both themes. */
 .btn.danger{color:#fca5a5;border-color:#b453534f}.light .btn.danger{color:#b42334;border-color:#e3b4bb}.btn.danger:hover{background:#b4233418}
+
+.campaign-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.campaign-steps>div{display:flex;flex-direction:column;gap:5px;min-width:0;border:1px solid var(--border, #cbd5e1);border-radius:10px;padding:12px;overflow-wrap:anywhere}.campaign-workflow h3{margin:5px 0}.campaign-workflow .actions{flex-wrap:wrap}@media(max-width:850px){.campaign-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}

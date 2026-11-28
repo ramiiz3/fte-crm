@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
@@ -24,6 +24,7 @@ test('Marketing contacts, precise category targeting, bulk deletion, consent and
  const camp=async (name,category)=>ok('records/campaigns','POST',{name,subject:'Test',body:'Test',audienceIds:category});
  const ac=await camp('AI',ai.id),cc=await camp('Cyber',cy.id),both=await camp('Both',ai.id+','+cy.id),all=await camp('All','');
  const recipients=async c=>(await ok('marketing/audience','POST',{id:c.id})).contacts.map(x=>x.email).sort();
+ const wizard=await ok('records/campaigns','POST',{name:'Saved content',subject:'Visible inbox subject',body:'Email body',audienceMode:'Pending'});assert.deepEqual(await recipients(wizard),[]);assert.equal(wizard.subject,'Visible inbox subject');await ok('records/campaigns/'+wizard.id,'PUT',{audienceIds:ai.id,audienceMode:'Categories'});assert.deepEqual(await recipients(wizard),[a.email]);await ok('records/campaigns/'+wizard.id,'PUT',{audienceIds:cy.id,audienceMode:'Categories'});assert.deepEqual(await recipients(wizard),[b.email]);assert.equal((await req('marketing/send-test','POST',{id:wizard.id,email:'test@example.test',confirm:true})).status,409);await ok('records/campaigns/'+wizard.id,'DELETE');
  assert.deepEqual(await recipients(ac),[a.email]);assert.deepEqual(await recipients(cc),[b.email]);assert.deepEqual(await recipients(both),[a.email,b.email].sort());assert.ok((await recipients(all)).includes(generic.email));
  const duplicate=await save({name:'Do not overwrite',email:a.email.toUpperCase(),categoryId:cy.id});assert.equal(duplicate.contact.id,a.id);assert.equal(duplicate.contact.name,a.name);assert.equal(duplicate.existing,true);assert.deepEqual(await recipients(both),[a.email,b.email].sort());
  await ok('marketing/members','POST',{mode:'remove',categoryId:cy.id,ids:[a.id]});assert.deepEqual(await recipients(cc),[b.email]);
@@ -36,4 +37,23 @@ test('Marketing contacts, precise category targeting, bulk deletion, consent and
  const emp=await ok('users','POST',{name:'Employee',email:'staff@example.test',password,role:'Member'}),employee=(await req('login','POST',{email:emp.email,password},'')).cookie;assert.ok(employee);assert.equal((await req('marketing/contact','POST',{email:'staff-add@example.test'},employee)).status,403);assert.equal((await req('marketing/contact-bulk','POST',{ids:[d.id],mode:'archive',confirm:true},employee)).status,403);
  assert.equal((await req('marketing/contact-bulk','POST',{ids:[d.id,'missing'],mode:'archive',confirm:true})).status,404);assert.ok(!(await ok('bootstrap')).audience.hidden.includes(d.id));
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('Four-stage campaign lifecycle: save, select, test, approve; edits invalidate tests',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'fte-campaign-flow-'));const mock=join(dir,'mock.mjs'),calls=join(dir,'calls.jsonl');let child,base,cookie;
+ writeFileSync(mock,`import {appendFileSync} from 'node:fs';globalThis.fetch=async(url,o)=>{appendFileSync(${JSON.stringify(calls)},JSON.stringify({url,body:o?.body?JSON.parse(o.body):null})+'\\n');if(url.endsWith('/emailCampaigns'))return new Response(JSON.stringify({id:81}),{status:201});if(url.endsWith('/81/sendTest'))return new Response(null,{status:204});throw Error('Unexpected provider call');};`);
+ const env={...process.env};for(const k of Object.keys(env))if(/^(CRM_|BREVO_|FTE_|INBOX_|MAIL_|OPENAI_|RESEND_|SMTP_)/.test(k)||k==='NODE_ENV')delete env[k];Object.assign(env,{PORT:'0',CRM_DATA_DIR:dir,BREVO_API_KEY:'fake',BREVO_SENDER_EMAIL:'sender@example.test',BREVO_FOLDER_ID:'1',BREVO_POSTAL_ADDRESS:'Test address'});
+ try{child=spawn(process.execPath,['--import',mock,'server.mjs'],{env,stdio:['ignore','pipe','pipe']});base=await new Promise((resolve,reject)=>{let out='',err='';const timer=setTimeout(()=>reject(Error('Startup '+err)),10000);child.stderr.on('data',d=>err+=d);child.stdout.on('data',d=>{out+=d;const m=out.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.once('exit',()=>{clearTimeout(timer);reject(Error(err));});});
+ async function req(path,method='GET',body){const r=await fetch(base+'/api/'+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==='GET'?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
+ async function ok(...args){const r=await req(...args);assert.ok(r.status<300,JSON.stringify(r));return r.data;}
+ cookie=(await req('setup','POST',{name:'Admin',email:'admin@example.test',password:'test-password-123'})).cookie;
+ const ai=await ok('marketing/categories','POST',{name:'AI'}),cy=await ok('marketing/categories','POST',{name:'Cybersecurity'});for(const [email,categoryId] of [['ai@example.test',ai.id],['cyber@example.test',cy.id]])await ok('marketing/contact','POST',{email,categoryId,consent:'Yes',confirmPermission:true});
+ const c=await ok('records/campaigns','POST',{name:'Internal title',subject:'Inbox subject',body:'Body',audienceMode:'Pending'});
+ const audience=()=>ok('marketing/audience','POST',{id:c.id});const schedule=async()=>req('marketing/schedule','POST',{id:c.id,due:new Date(Date.now()+3600000).toISOString(),confirm:true,fingerprint:(await audience()).fingerprint});
+ assert.equal((await audience()).count,0);assert.equal((await schedule()).status,400);await ok('records/campaigns/'+c.id,'PUT',{audienceIds:ai.id,audienceMode:'Categories'});assert.deepEqual((await audience()).contacts.map(x=>x.email),['ai@example.test']);assert.equal((await schedule()).status,409);
+ assert.equal((await req('marketing/send-test','POST',{id:c.id,email:'bad',confirm:true})).status,400);await ok('marketing/send-test','POST',{id:c.id,email:'tester@example.test',confirm:true});assert.equal((await ok('bootstrap')).studioTests[0].recipient,'tester@example.test');
+ await ok('records/campaigns/'+c.id,'PUT',{subject:'Revised subject'});assert.equal((await ok('bootstrap')).studioTests.length,0);assert.equal((await schedule()).status,409);await ok('marketing/send-test','POST',{id:c.id,email:'tester@example.test',confirm:true});assert.equal((await schedule()).status,201);assert.equal((await schedule()).status,409);
+ const log=readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse);assert.equal(log.length,4);assert.ok(log.every(x=>!x.url.includes('sendNow')&&!x.url.includes('/contacts')));assert.ok(!('recipients' in log[0].body));assert.deepEqual(log[1].body,{emailTo:['tester@example.test']});assert.equal(log[2].body.subject,'Revised subject');
+ }finally{if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}rmSync(dir,{recursive:true,force:true});}
 });

@@ -50,3 +50,12 @@ export async function createDraft(c,contacts,env=process.env,request=fetch,progr
  const result=await call('emailCampaigns','POST',{name:c.name,subject:c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}'),sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:env.BREVO_SENDER_EMAIL},htmlContent:campaignHtml(c,env.BREVO_POSTAL_ADDRESS),recipients:{listIds:[l.id]}});
  if(!Number.isSafeInteger(result.id)||result.id<1)throw Error('Brevo campaign ID missing.');return {listId:l.id,campaignId:result.id,included,blocked};
 }
+
+// A test-only provider draft has no marketing recipients and is never queued for dispatch.
+export async function sendCampaignTest(c,email,env=process.env,request=fetch){
+ const subject=c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}');
+ const draft=await brevo('emailCampaigns','POST',{name:('CRM TEST · '+c.name).slice(0,100),subject,sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:env.BREVO_SENDER_EMAIL},htmlContent:campaignHtml(c,env.BREVO_POSTAL_ADDRESS)},env,request);
+ if(!Number.isSafeInteger(draft.id)||draft.id<1)throw Error('Provider did not return a test draft ID');
+ await brevo('emailCampaigns/'+draft.id+'/sendTest','POST',{emailTo:[email]},env,request);
+ return {id:draft.id};
+}
