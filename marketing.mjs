@@ -33,7 +33,16 @@ export async function mailerSnapshot(email,password,env=process.env,request=fetc
 }
 export async function brevo(path,method='GET',body,env=process.env,request=fetch){
  const r=await request('https://api.brevo.com/v3/'+path,{method,headers:{'api-key':String(env.BREVO_API_KEY||'').trim(),'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000),redirect:'error'});
- if(!r.ok){const e=Error('Brevo returned HTTP '+r.status+'. '+({401:'Check the REST API key and Brevo authorized IP settings.',403:'Check API permissions and authorized IP settings.',429:'Provider rate or credit limit reached.'}[r.status]||'Check the provider dashboard before retrying.'));e.providerStatus=r.status;throw e;}
+ if(!r.ok){
+  // Expose only the provider's documented code/message, never request headers or a raw response.
+  let detail;try{detail=await r.json();}catch{}
+  const key=String(env.BREVO_API_KEY||'').trim();
+  const clean=v=>{if(typeof v!=='string')return '';let t=v;if(key)t=t.split(key).join('[redacted]');return t.replace(/(?:xkeysib|xsmtpsib)-[a-z0-9_-]+/gi,'[redacted]').replace(/[\x00-\x1f\x7f<>]/g,' ').trim().slice(0,240);};
+  const route=path.startsWith('emailCampaigns/')&&path.includes('/sendTest')?'emailCampaigns/:id/sendTest':path.split(/[/?]/)[0];
+  const code=clean(detail?.code),message=clean(detail?.message);
+  const hint={401:'Check API authentication and access.',403:'Check API permissions and authorized IP settings.',429:'Provider rate or credit limit reached.'}[r.status]||'Check the provider dashboard before retrying.';
+  const e=Error('Brevo HTTP '+r.status+' ('+method+' '+route+'). '+([code,message].filter(Boolean).join(': ')||hint));e.providerStatus=r.status;throw e;
+ }
  if(r.status===204)return {};return r.json();
 }
 const positiveId=v=>Number.isSafeInteger(Number(v))&&Number(v)>0;
@@ -79,7 +88,8 @@ export async function createDraft(c,contacts,env=process.env,request=fetch,progr
 
 // A test-only provider draft has no marketing recipients and is never queued for dispatch.
 export async function sendCampaignTest(c,email,env=process.env,request=fetch){
- const address=await resolveCampaignAddress(env,request,{required:false});
+ // Testing does not require account-profile access or a mailing list. The final bulk campaign still validates its postal address.
+ const address=String(env.BREVO_POSTAL_ADDRESS||'').trim();
  const subject=c.subject.replace(/\{\{\s*name\s*\}\}/gi,'{{ contact.FIRSTNAME }}').replace(/\{\{\s*company\s*\}\}/gi,'{{ contact.COMPANY }}');
  const draft=await brevo('emailCampaigns','POST',{name:('CRM TEST · '+c.name).slice(0,100),subject,sender:{name:env.BREVO_SENDER_NAME||'FutureTech Expo',email:String(env.BREVO_SENDER_EMAIL||'').trim()},htmlContent:campaignHtml(c,address)},env,request);
  if(!Number.isSafeInteger(draft.id)||draft.id<1)throw Error('Provider did not return a test draft ID');

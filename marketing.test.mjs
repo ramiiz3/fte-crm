@@ -21,7 +21,7 @@ test('Minimal Brevo setup automatically creates and reuses folder; test sends to
  if(url.endsWith('/22/sendTest'))return response(null,204);throw Error(url);
  };
  const c={id:'c',name:'Campaign',subject:'Subject',body:'Hi',format:'Text'};
- await sendCampaignTest(c,'test@example.com',minimal,request);assert.equal(calls.length,3);assert.ok(!calls.some(x=>x.url.includes('/contacts')));assert.deepEqual(calls.at(-1).body,{emailTo:['test@example.com']});
+ await sendCampaignTest(c,'test@example.com',minimal,request);assert.equal(calls.length,2);assert.ok(!calls.some(x=>x.url.endsWith('/account')));assert.ok(!calls.some(x=>x.url.includes('/contacts')));assert.deepEqual(calls.at(-1).body,{emailTo:['test@example.com']});
  await createDraft(c,[{email:'one@example.com'}],{...minimal,BREVO_FOLDER_ID:'999'},request);assert.equal(await resolveCampaignFolder(minimal,request),19);assert.equal(calls.filter(x=>x.url.endsWith('/contacts/folders')&&x.method==='POST').length,1);
  const draft=calls.filter(x=>x.url.endsWith('/emailCampaigns')).at(-1).body;assert.deepEqual(draft.recipients,{listIds:[20]});assert.match(draft.htmlContent,/1 Main Street, Dubai, UAE/);assert.match(draft.htmlContent,/unsubscribe/);assert.ok(!calls.some(x=>x.url.endsWith('/sendNow')));
 });
@@ -30,4 +30,18 @@ test('Missing postal address permits test but blocks bulk contact upload',async(
  const request=async(url,o)=>{calls.push(url);if(url.endsWith('/account'))return response({});if(url.endsWith('/emailCampaigns'))return response({id:42},201);if(url.endsWith('/42/sendTest'))return response(null,204);throw Error(url);};
  const c={id:'c',name:'Campaign',subject:'Subject',body:'Hi',format:'Text'};
  await sendCampaignTest(c,'test@example.com',minimal,request);await assert.rejects(createDraft(c,[{email:'one@example.com'}],minimal,request),/business mailing address/);assert.ok(!calls.some(x=>x.includes('/contacts')));
+});
+
+
+test('Test works with a campaign-only key that cannot read the account profile',async()=>{
+ const {sendCampaignTest}=await import('./marketing.mjs');const calls=[];
+ const request=async(url,o)=>{calls.push(url);if(url.endsWith('/account'))return response({code:'unauthorized',message:'Access denied for resource account'},401);if(url.endsWith('/emailCampaigns'))return response({id:43},201);if(url.endsWith('/43/sendTest'))return response(null,204);throw Error('Unexpected provider request');};
+ await sendCampaignTest({name:'Test',subject:'Subject',body:'Hi',format:'Text'},'test@example.com',{BREVO_API_KEY:'fake',BREVO_SENDER_EMAIL:'info@example.com'},request);
+ assert.equal(calls.length,2);assert.ok(!calls.some(x=>x.endsWith('/account')));
+});
+test('Brevo failure identifies the rejected operation and redacts the key',async()=>{
+ const {brevo}=await import('./marketing.mjs');const key='xkeysib-test-secret';
+ await assert.rejects(brevo('emailCampaigns/43/sendTest','POST',{emailTo:['test@example.com']},{BREVO_API_KEY:key},async()=>response({code:'unauthorized',message:'Access denied for key '+key},401)),e=>{
+  assert.equal(e.providerStatus,401);assert.match(e.message,/POST emailCampaigns\/:id\/sendTest/);assert.match(e.message,/unauthorized: Access denied/);assert.ok(!e.message.includes(key));return true;
+ });
 });
