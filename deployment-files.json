@@ -33,6 +33,7 @@
   "invoice-pdf.mjs",
   "marketing.mjs",
   "marketing.test.mjs",
+  "ownership-assignment.test.mjs",
   "ownership.test.mjs",
   "package.json",
   "prepare-deployment.mjs",
