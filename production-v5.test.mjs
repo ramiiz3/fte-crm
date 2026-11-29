@@ -30,6 +30,28 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  assert.equal((await ok('bootstrap?brand='+other.id)).records.contacts.length,0);
  await ok('marketing/send-test','POST',{id:c.id,email:'test@example.test',confirm:true});const a=await ok('marketing/audience','POST',{id:c.id});assert.equal(a.count,1);await ok('marketing/schedule','POST',{id:c.id,confirm:true,fingerprint:a.fingerprint,due:new Date().toISOString()});
  await ok('system/tick','POST',{}, {Authorization:'Bearer '+token});const messages=readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse);assert.deepEqual(messages.map(m=>[m.sender,m.to.address]),[['fte@example.test','test@example.test'],['fte@example.test','buyer@example.test']]);assert.equal((await ok('inbox/status')).caughtUp,true);
- await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandId,other.id);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,1);await stop();
+ // Global brand administration uses the same live database and preserves IDs.
+ const empty=await ok('v5/brands','POST',{name:'Temporary brand'});
+ const blocked=await ok('v5/brands','POST',{name:'Email only'});
+ await ok('v5/email-import','POST',{brandId:blocked.id,rows:[{email:'import@example.test'}]});
+ const event=await ok('records/events','POST',{name:'GXE Dubai',brandId:other.id},{'X-CRM-Brand':other.id});
+ const brands=(await ok('v5/brand-management','GET',undefined,{'X-CRM-Brand':other.id})).brands;
+ assert.equal(brands.find(b=>b.id===empty.id).canDelete,true);
+ assert.equal(brands.find(b=>b.id===other.id).events,1);
+ assert.equal(brands.find(b=>b.id===blocked.id).canDelete,false);
+ for(const id of ['fte',other.id,blocked.id])assert.equal((await req('v5/brand-management','POST',{action:'delete',id,confirm:true})).status,409);
+ assert.equal((await req('v5/brand-management','POST',{action:'delete',id:empty.id})).status,400);
+ assert.equal((await req('v5/brand-management','POST',{action:'rename',id:empty.id,name:' growthx expo '})).status,409);
+ assert.equal((await req('v5/brand-management','POST',{action:'rename',id:empty.id,name:' '})).status,400);
+ assert.equal((await ok('v5/brand-management','POST',{action:'rename',id:other.id,name:'GrowthX Expo Updated'})).id,other.id);
+ assert.equal((await ok('bootstrap?brand='+other.id)).records.events[0].id,event.id);
+ const staff=await ok('users','POST',{name:'Member',email:'staff@example.test',password:'password-123456',role:'Member'});
+ const adminCookie=cookie;cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;assert.ok(cookie);
+ assert.equal((await req('v5/brand-management')).status,403);
+ assert.equal((await req('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true})).status,403);cookie=adminCookie;
+ await ok('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true},{'X-CRM-Brand':empty.id});
+ assert.equal((await req('bootstrap?brand='+empty.id)).status,404);
+ assert.ok(!(await ok('v5/brands')).brands.some(b=>b.id===empty.id));
+ await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,1);await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });

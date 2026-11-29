@@ -70,6 +70,19 @@ function editionNotices(u,brand,edition=''){const b=v5Brand(u,brand).id,grants=u
 const grantIds=u=>new Set(db.prepare('SELECT event_id FROM v5_event_access WHERE user_id=?').all(u.id).map(r=>r.event_id));
 function v5Brand(u,id=DEFAULT_BRAND){const b=brandRow(id||DEFAULT_BRAND);if(!b)fail(404,'Brand not found');if(u.role!=='Admin'&&b.id!==DEFAULT_BRAND&&!db.prepare('SELECT 1 FROM v5_event_access a JOIN v5_events e ON e.id=a.event_id WHERE a.user_id=? AND e.brand_id=?').get(u.id,b.id))fail(404,'Brand not found');return b;}
 function v5Brands(u){return db.prepare('SELECT id,name FROM v5_brands ORDER BY name').all().filter(b=>u.role==='Admin'||b.id===DEFAULT_BRAND||db.prepare('SELECT 1 FROM v5_event_access a JOIN v5_events e ON e.id=a.event_id WHERE a.user_id=? AND e.brand_id=?').get(u.id,b.id));}
+// Brand management is global for administrators, never scoped by the selected edition.
+// Delete only the brand row after proving it has no dependent business records.
+function brandManagementRow(b){
+ const count=(table)=>Number(db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE brand_id=?`).get(b.id).n);
+ const events=count('v5_events'),leads=count('v5_leads'),contacts=count('v5_email_contacts'),categories=count('v5_email_categories'),consents=count('v5_consent_log');
+ const records=Number(db.prepare("SELECT COUNT(*) n FROM records WHERE json_extract(data,'$.brandId')=?").get(b.id).n);
+ const workflows=Number(db.prepare("SELECT COUNT(*) n FROM sequence_runs WHERE json_extract(filter,'$.brandId')=?").get(b.id).n);
+ const prefix='CRM_BRAND_'+b.id.toUpperCase().replaceAll('-','_')+'_';
+ const senderConfigured=Object.keys(process.env).some(k=>k.startsWith(prefix)&&String(process.env[k]||'').trim());
+ const reason=b.id===DEFAULT_BRAND?'Primary FTE workspace is protected':events||leads||contacts||categories||consents||records||workflows?'Contains linked business or marketing records':senderConfigured?'Brand email configuration exists':'';
+ return {...b,events,leads,contacts,categories,workflows,records,canDelete:!reason,reason};
+}
+
 function v5WriteScope(brand,kind,input,old){if(!editionDev||!brand)return;if(!brandRow(brand))fail(404,'Brand not found');if(['campaigns','templates'].includes(kind)){if(old&&(old.brandId||DEFAULT_BRAND)!==brand)fail(404,'Record not found in selected brand');if(input.brandId&&input.brandId!==brand)fail(400,'Select the correct brand');if(kind==='campaigns'&& (input.eventId??old?.eventId)&&brandOfEvent(input.eventId??old?.eventId)!==brand)fail(400,'Select an event in the current brand');return;}if(kind==='events'){if(old&&(old.brandId||DEFAULT_BRAND)!==brand)fail(404,'Event not found in selected brand');if(input.brandId&&input.brandId!==brand)fail(400,'Select the correct brand');return;}if(['contacts','deals','tasks','registrations','invoices','targets','interactions','contactevents','campaigns'].includes(kind)){if(old&&brandOfEvent(old.eventId)!==brand)fail(404,'Record not found in selected brand');if(brandOfEvent(input.eventId??old?.eventId??'')!==brand)fail(400,'Select an event in the current brand');}}
 function v5Owner(id,event){if(!id)return;const account=db.prepare('SELECT * FROM users WHERE id=?').get(id);if(!account||!active(account))fail(400,'Select an active employee');if(account.role!=='Admin'&&(!event||!db.prepare('SELECT 1 FROM v5_event_access WHERE user_id=? AND event_id=?').get(id,event)))fail(400,'Employee does not have access to this event edition');}
 
@@ -236,6 +249,28 @@ if(editionDev&&path==='/api/v5/member-update'&&m==='POST'){
 // Other non-admin write and auxiliary APIs remain fail-closed until cutover.
 if(editionDev&&u.role!=='Admin'&&!['/api/bootstrap','/api/logout','/api/security/password','/api/v5/brands','/api/notices/seen'].includes(path))fail(403,'Employee workspace is read-only in this development increment');
 if(editionDev&&path==='/api/v5/brands'){if(m==='GET')return send(res,{brands:v5Brands(u)});admin(u);if(m==='POST'){const b=await body(req);const name=typeof b.name==='string'?b.name.trim():'';if(!name||name.length>100)fail(400,'Enter a brand name');if(db.prepare('SELECT 1 FROM v5_brands WHERE name=? COLLATE NOCASE').get(name))fail(409,'Brand already exists');const id=randomUUID();marketingV5.createBrand(id,name);return send(res,brandRow(id),201);}}
+if(editionDev&&path==='/api/v5/brand-management'){
+ admin(u);
+ if(m==='GET')return send(res,{brands:v5Brands(u).map(brandManagementRow)});
+ if(m==='POST'){
+  const b=await body(req,16384);
+  if(typeof b.id!=='string'||!['rename','delete'].includes(b.action))fail(400,'Invalid brand action');
+  return send(res,atomic(()=>{
+   const old=brandRow(b.id);if(!old)fail(404,'Brand not found');
+   if(b.action==='rename'){
+    const name=typeof b.name==='string'?b.name.trim():'';
+    if(!name||name.length>100)fail(400,'Enter a brand name');
+    if(db.prepare('SELECT 1 FROM v5_brands WHERE name=? COLLATE NOCASE AND id<>?').get(name,old.id))fail(409,'Brand already exists');
+    db.prepare('UPDATE v5_brands SET name=? WHERE id=?').run(name,old.id);
+    log(u.name,'Renamed brand',old.name+' → '+name+' ('+old.id+')');return brandManagementRow(brandRow(old.id));
+   }
+   if(b.confirm!==true)fail(400,'Confirm brand deletion');
+   const info=brandManagementRow(old);if(!info.canDelete)fail(409,info.reason);
+   db.prepare('DELETE FROM v5_brands WHERE id=?').run(old.id);
+   log(u.name,'Deleted empty brand',old.name+' ('+old.id+')');return {ok:true,id:old.id};
+  }));
+ }
+}
 if(editionDev&&path==='/api/v5/event-access'){admin(u);if(m==='GET')return send(res,{grants:db.prepare('SELECT user_id,event_id FROM v5_event_access').all(),events:db.prepare('SELECT e.id,e.name,e.brand_id,b.name AS brand_name FROM v5_events e JOIN v5_brands b ON b.id=e.brand_id ORDER BY b.name,e.name').all()});if(m==='POST'){const b=await body(req),target=db.prepare('SELECT * FROM users WHERE id=?').get(b.userId);if(!target||!active(target)||target.role==='Admin'||!Array.isArray(b.eventIds)||b.eventIds.length>1000||b.eventIds.some(id=>typeof id!=='string'||!brandOfEvent(id)||!id))fail(400,'Invalid employee or event selection');return send(res,atomic(()=>{db.prepare('DELETE FROM v5_event_access WHERE user_id=?').run(target.id);for(const id of new Set(b.eventIds))db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run(target.id,id);return {ok:true};}));}}
 enforceRoute(u,path,m);
 if(hostedV5&&path.startsWith('/api/marketing/')&&!['/api/marketing/audience','/api/marketing/send-test','/api/marketing/schedule','/api/marketing/cancel','/api/marketing/batches','/api/marketing/report','/api/marketing/status'].includes(path))fail(409,'Use the brand email directory and SMTP campaign tools in CRM 5');
