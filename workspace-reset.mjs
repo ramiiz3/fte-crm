@@ -13,7 +13,7 @@ export function resetPreview(db){
 }
 export function resetTestWorkspace(db,{atomic,backup,actor,now,log,confirmation}){
  if(confirmation!=='DELETE TEST DATA')reject('Type DELETE TEST DATA to confirm.',400);
- const guard=()=>{const p=resetPreview(db);if(p.done)reject('The one-time cleanup has already been completed.');if(p.paid)reject('Recorded monetary payments or paid expenses exist. Review them before resetting; no data was deleted.');if(p.busy)reject('An email operation is in progress. Retry after it finishes.');return p;};
+ const guard=()=>{const p=resetPreview(db);if(p.done)reject('The one-time cleanup has already been completed.');if(p.busy)reject('An email operation is in progress. Retry after it finishes.');return p;};
  guard();const snapshot=backup('manual',actor);if(!snapshot?.name)reject('Could not verify the pre-cleanup backup.');
  return atomic(()=>{const before=guard();const at=now();
   // Prevent any further local delivery to the old audience, without losing quota reservations.
