@@ -37,6 +37,13 @@ test('Marketing contacts, precise category targeting, bulk deletion, consent and
  const emp=await ok('users','POST',{name:'Employee',email:'staff@example.test',password,role:'Member'}),employee=(await req('login','POST',{email:emp.email,password},'')).cookie;assert.ok(employee);assert.equal((await req('marketing/contact','POST',{email:'staff-add@example.test'},employee)).status,403);assert.equal((await req('marketing/contact-bulk','POST',{ids:[d.id],mode:'archive',confirm:true},employee)).status,403);
  assert.equal((await req('marketing/contact-bulk','POST',{ids:[d.id,'missing'],mode:'archive',confirm:true})).status,404);assert.ok(!(await ok('bootstrap')).audience.hidden.includes(d.id));
  const disposable=(await add('disposable@example.test',ai.id)).contact;assert.equal((await req('contact/delete-bulk','POST',{ids:[disposable.id],confirm:true},employee)).status,403);assert.equal((await req('contact/delete-bulk','POST',{ids:[disposable.id]})).status,400);const result=await ok('contact/delete-bulk','POST',{ids:[disposable.id,a.id],confirm:true});assert.deepEqual(result,{deleted:1,skipped:1});state=await ok('bootstrap');assert.ok(!state.records.contacts.some(x=>x.id===disposable.id));assert.ok(!state.audience.members.some(x=>x.contact_id===disposable.id));assert.ok(state.records.contacts.some(x=>x.id===a.id));assert.ok(state.records.deals.some(x=>x.id===linked.id));
+ // Imported contacts have automatic follow-up tasks. They must not make otherwise unused contacts undeletable.
+ const importedSet=await ok('import/contacts','POST',{mode:'skip',rows:Array.from({length:742},(_,i)=>({name:'Bulk lead '+i,email:'bulk'+i+'@example.test'}))});assert.equal(importedSet.created,742);
+ state=await ok('bootstrap');const bulkLeads=state.records.contacts.filter(x=>x.email?.startsWith('bulk'));assert.equal(bulkLeads.length,742);
+ const keep=bulkLeads[0],worked=bulkLeads[1];const auto=state.records.tasks.find(t=>t.contactId===worked.id);assert.ok(auto);await ok('records/tasks/'+auto.id,'PUT',{status:'In progress'});await ok('records/deals','POST',{name:'Keep linked contact',contactId:keep.id});
+ const bulkResult=await ok('contact/delete-bulk','POST',{ids:bulkLeads.map(x=>x.id),confirm:true});assert.deepEqual(bulkResult,{deleted:740,skipped:2});
+ state=await ok('bootstrap');assert.deepEqual(state.records.contacts.filter(x=>x.email?.startsWith('bulk')).map(x=>x.id).sort(),[keep.id,worked.id].sort());assert.equal(state.records.tasks.filter(t=>bulkLeads.some(c=>c.id===t.contactId)).length,2);assert.ok(state.records.tasks.some(t=>t.id===auto.id&&t.status==='In progress'));
+
 
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
