@@ -83,5 +83,7 @@
   "test.mjs",
   "transactional.mjs",
   "transactional.test.mjs",
+  "website-payments.mjs",
+  "website-payments.test.mjs",
   "workflow-smtp.test.mjs"
 ]

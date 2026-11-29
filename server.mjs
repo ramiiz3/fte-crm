@@ -10,6 +10,7 @@ import {installCapture} from './capture.mjs';
 import {createInvoicePDF} from './invoice-pdf.mjs';
 import {invoicePDF,sendInvoicePDF,installInvoiceDelivery} from './invoice-delivery.mjs';
 import {installCommercial,printCommercial,printStandaloneInvoice} from './commercial.mjs';
+import {installWebsitePayments} from './website-payments.mjs';
 import {intelligence} from './public/intelligence.js';
 import {generateInsight,aiModes} from './intelligence-ai.mjs';
 import {installSequences,makeSequences} from './sequences.mjs';
@@ -71,6 +72,7 @@ function scanRules(){for(const a of list('automations').filter(x=>x.enabled==='Y
 function atomic(fn){db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}}
 const capture=installCapture(db,{get,list,save,atomic,log,now,fail,onAccepted:(...args)=>transactional.enqueue(...args),ownerActive:id=>!!db.prepare('SELECT id FROM users WHERE id=?').get(id)&&active({id})});
 const commercial=installCommercial(db,{get,list,save,atomic,log,now,today});
+const websitePayments=installWebsitePayments(db,{get,list,save,atomic,log,now,today,fail,commercial});
 const invoiceDelivery=installInvoiceDelivery(db);
 const profitability=installProfitability(db,{get,list,commercial,atomic,log,now,today});
 function invoiceContext(id){const i=get('invoices',id);if(!i)fail(404,'Invoice not found');const d=commercial.invoiceDoc(id),c=i.contactId?get('contacts',i.contactId):null,event=i.eventId?get('events',i.eventId):null,ledger=commercial.payments().filter(p=>p.invoice_id===id);return {i,d,c,event,ledger,html:printStandaloneInvoice(i,c,event,ledger,d)};}
@@ -179,6 +181,7 @@ if(path==='/api/system/tick'&&m==='POST'){if(!cronAuthorized(req.headers.authori
 if(path==='/api/session'&&m==='GET'){const u=session(req);return send(res,{user:u?userView(u):null,setup:!deployment.production&&users().length===0});}
 if(path==='/api/setup'&&m==='POST'){if(deployment.production)fail(403,'Public setup is disabled. Migrate an existing CRM database.');throttle(req);const b=await body(req);const u=atomic(()=>{if(users().length)fail(409,'Already configured');const u=newUser(b,'Admin');for(const [name,trigger,days] of [['Lead follow-up','New contact → follow-up task',3],['Deal invoicing','Won deal → draft invoice',7],['Overdue task reminders','Overdue task → notification',0],['Event reminders','Upcoming event → notification',14]])save('automations',{name,trigger,days,enabled:'Yes'},'System',null,false);return u;});auditActor=u.id;loginCookie(res,u);backupTick();return send(res,{user:userView(u)},201);}
 if(path==='/api/login'&&m==='POST'){throttle(req);const b=await body(req),u=db.prepare('SELECT * FROM users WHERE email=?').get(String(b.email||'').trim().toLowerCase());if(!active(u)||typeof b.password!=='string'||b.password.length>200||!verify(b.password,u.password))fail(401,'Invalid email or password');auditActor=u.id;loginCookie(res,u);return send(res,{user:userView(u)});}
+if(path==='/api/capture/payment'&&m==='POST'){const source=capture.auth(req.headers.authorization);const b=await body(req,16384);return send(res,websitePayments.accept(source,b),200);}
 if(path==='/api/capture/submit'&&m==='POST'){const source=capture.auth(req.headers.authorization);const b=await body(req,16384);return send(res,capture.submit(source,b),200);}
 const u=session(req);if(!u)fail(401,'Sign in required');auditActor=u.id;enforceRoute(u,path,m);
 if(path==='/api/calendar/meetings'&&m==='GET')return send(res,{meetings:calendar.meetings(u)});
