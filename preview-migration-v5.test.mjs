@@ -2,13 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtempSync,rmSync,readFileSync,readdirSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,readdirSync,existsSync,mkdirSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {editionDevelopment} from './edition-v5.mjs';
 import {preparePreview} from './preview-migration-v5.mjs';
 import {preflight} from './release-preflight-v5.mjs';
+import {migratePersistentDatabaseV5} from './production-migration-v5.mjs';
 test('Existing CRM backup opens in isolated v5 UI/API without changing original, preserving categories and disabling live activity',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'fte5-preview-test-'));let child,base,cookie='';
  const clean={...process.env};for(const k of Object.keys(clean))if(/^(CRM_|CRM5_|BREVO_|FTE_|INBOX_|MAIL_|OPENAI_|RESEND_|SMTP_)/.test(k)||k==='NODE_ENV')delete clean[k];
@@ -26,6 +27,12 @@ test('Existing CRM backup opens in isolated v5 UI/API without changing original,
   const tpl=await ok('records/templates','POST',{name:'Test template',subject:'Hello',body:'Hello'});
   const flow=await ok('sequences','POST',{name:'Test workflow',eventId:ev.id,audienceIds:cat.id,trigger:'Manual',provider:'Hostinger SMTP',steps:[{type:'Email',delay:0,template:tpl.id}]});
   await stop();const file=join(dir,'legacy','crm.sqlite');const before=readFileSync(file);const readiness=preflight(file);assert.equal(readiness.rehearsal,'passed');assert.equal(readiness.productionReady,false);assert.equal(readiness.retained.users,1);assert.deepEqual(readFileSync(file),before);
+  const staged=join(dir,'production-migration-fixture');mkdirSync(staged);copyFileSync(file,join(staged,'crm.sqlite'));
+  const migrated=migratePersistentDatabaseV5(staged);assert.equal(migrated.events,1);assert.equal(migrated.contacts,1);assert.deepEqual(readFileSync(file),before);
+  const migratedDb=new DatabaseSync(join(staged,'crm.sqlite'),{readOnly:true});const oldDb=new DatabaseSync(migrated.backup,{readOnly:true});
+  try{for(const table of ['users','sessions','capture_sources','sequence_runs','smtp_attempts','commercial_payments'])assert.deepEqual(migratedDb.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),oldDb.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());assert.equal(migratedDb.prepare('SELECT enabled FROM capture_sources WHERE id=?').get(src.id).enabled,1);assert.equal(migratedDb.prepare('SELECT count(*) n FROM v5_email_contacts').get().n,1);assert.equal(oldDb.prepare("SELECT count(*) n FROM sqlite_master WHERE name='v5_brands'").get().n,0);}finally{migratedDb.close();oldDb.close();}
+  assert.deepEqual(migratePersistentDatabaseV5(staged),{alreadyMigrated:true});
+  const broken=join(dir,'conflict-fixture');mkdirSync(broken);copyFileSync(file,join(broken,'crm.sqlite'));const conflict=new DatabaseSync(join(broken,'crm.sqlite'));conflict.prepare("UPDATE records SET data=json_set(data,'$.eventId','missing-event') WHERE id=?").run(lead.id);conflict.close();assert.throws(()=>migratePersistentDatabaseV5(broken),/conflicts require review/);const untouched=new DatabaseSync(join(broken,'crm.sqlite'),{readOnly:true});try{assert.equal(untouched.prepare("SELECT count(*) n FROM sqlite_master WHERE name='v5_brands'").get().n,0);assert.equal(untouched.prepare("SELECT json_extract(data,'$.eventId') e FROM records WHERE id=?").get(lead.id).e,'missing-event');}finally{untouched.close();}
   await start({CRM5_DEV:'1',CRM5_PREVIEW_BACKUP:file,CRM_DATA_DIR:join(dir,'must-not-open')});assert.equal((await ok('session')).user,null);cookie=(await req('login','POST',{email:'admin@example.test',password:'test-password-1234'})).cookie;assert.ok(cookie);
   const b=await ok('bootstrap?edition='+ev.id);assert.equal(b.crm5Development,true);assert.equal(b.records.contacts[0].id,lead.id);assert.ok(b.records.campaigns.some(c=>c.id===camp.id));assert.ok(b.sequences.some(r=>r.id===flow.id));
   const email=await ok('v5/email-contacts?event='+ev.id);assert.equal(email.contacts[0].email,'buyer@example.test');assert.ok(email.categories.some(c=>c.id===cat.id));
