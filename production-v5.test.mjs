@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,writeFileSync,readFileSync,readdirSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const origin='https://crm.example.test', token='a'.repeat(64);
-test('Production 5 automatically migrates real-format legacy database, accepts existing website token and sends only approved brand SMTP recipients (mock)',async()=>{
+test('Production 5 automatically migrates real-format legacy database, accepts existing website token sends only approved brand SMTP recipients (mock), and enforces mandatory staff data boundaries',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'fte5-hosted-release-')),mock=join(dir,'smtp.mjs'),imap=join(dir,'imap.mjs'),hook=join(dir,'hook.mjs'),calls=join(dir,'calls.log');
  writeFileSync(mock,`import {appendFileSync} from 'node:fs';export default {createTransport(c){return {async sendMail(m){appendFileSync(${JSON.stringify(calls)},JSON.stringify({sender:c.auth.user,to:m.to,subject:m.subject})+'\\n');return {accepted:[m.to.address],rejected:[],messageId:'<mock@test>'};},close(){}};}}`);
  writeFileSync(imap,`export class ImapFlow {constructor(){this.mailbox={uidValidity:1,uidNext:1}} on(){} async connect(){} async getMailboxLock(){return {release(){}}} async logout(){} }`);
@@ -49,9 +49,43 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const adminCookie=cookie;cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;assert.ok(cookie);
  assert.equal((await req('v5/brand-management')).status,403);
  assert.equal((await req('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true})).status,403);cookie=adminCookie;
+ // Mandatory data security: staff can submit their own leads, never export or read other accounts' records.
+ const privateLead=b.records.contacts[0];
+ await ok('v5/event-access','POST',{userId:staff.id,eventIds:[e.id]});
+ const second=await ok('users','POST',{name:'Other staff',email:'other-staff@example.test',password:'password-123456',role:'Member'});
+ await ok('v5/event-access','POST',{userId:second.id,eventIds:[e.id]});
+ const otherLead=await ok('records/contacts','POST',{name:'Other employee lead',email:'private@example.test',eventId:e.id,owner:second.id});
+ const ceo=await ok('users','POST',{name:'CEO',email:'ceo@example.test',password:'password-123456',role:'CEO'});
+ await ok('v5/event-access','POST',{userId:ceo.id,eventIds:[e.id]});
+ cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;const staffCookie=cookie;
+ const init=await ok('bootstrap?edition='+e.id);assert.equal(init.records.contacts.length,0);assert.equal(init.users.length,1);assert.equal(init.audience.categories.length,0);
+ assert.equal((await req('bootstrap?brand='+other.id)).status,404);
+ const lead={name:'My new lead',email:'mine@example.test',eventId:e.id,category:'Sponsor'};
+ for(const malicious of [{...lead,owner:second.id},{...lead,consent:'Yes'},{...lead,eventId:event.id},{...lead,eventId:''},{...lead,audienceId:'x'}])assert.ok((await req('v5/member-create','POST',{brandId:'fte',lead:malicious})).status>=400);
+ const mine=await ok('v5/member-create','POST',{brandId:'fte',lead});assert.equal(mine.owner,staff.id);assert.equal(mine.consent,'No');
+ assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:{...lead,email:otherLead.email}})).status,409);
+ const patch={kind:'contacts',brandId:'fte',eventId:e.id,id:mine.id,patch:{phone:'123456',status:'Contacted'}};
+ assert.equal((await ok('v5/member-update','POST',patch)).phone,'123456');
+ for(const id of [otherLead.id,privateLead.id])assert.equal((await req('v5/member-update','POST',{...patch,id})).status,404);
+ assert.equal((await req('v5/member-update','POST',{...patch,patch:{owner:second.id}})).status,400);
+ assert.equal((await req('v5/member-update','POST',{...patch,patch:{email:otherLead.email}})).status,409);
+ const result=await ok('v5/member-import','POST',{brandId:'fte',mode:'fill',rows:[{name:'Imported',email:'imported-staff@example.test',eventId:e.id},{...lead,company:'My company'},{name:'Duplicate private',email:otherLead.email,eventId:e.id},{name:'Wrong event',eventId:event.id},{name:'Forged owner',eventId:e.id,owner:second.id}]});
+ assert.deepEqual([result.created,result.updated,result.errors.length],[1,1,3]);
+ const own=await ok('bootstrap?edition='+e.id);assert.equal(own.records.contacts.length,2);assert.ok(own.records.contacts.every(x=>x.owner===staff.id));assert.equal(own.records.contacts.find(x=>x.id===mine.id).company,'My company');assert.ok(!JSON.stringify(own).includes(otherLead.email));
+ for(const endpoint of ['backup','security/status','security/download?name=x','marketing/contacts-export','v5/email-contacts','commercial/pdf?id=x','inbox/attachment?id=x','inbox/list','users','v5/event-access','capture/sources'])assert.equal((await req(endpoint)).status,403,endpoint);
+ for(const [endpoint,method,data] of [['records/contacts/'+mine.id,'DELETE',undefined],['contact/delete-bulk','POST',{ids:[mine.id],confirm:true}],['records/contacts/'+otherLead.id,'PUT',{phone:'1'}],['contact/sheet','POST',{rows:[]}],['import/contacts','POST',{rows:[]}],['v5/email-import','POST',{rows:[]}],['marketing/audience','POST',{id:c.id}]])assert.equal((await req(endpoint,method,data)).status,403,endpoint);
+ cookie=(await req('login','POST',{email:ceo.email,password:'password-123456'})).cookie;assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,0);assert.equal((await req('backup')).status,403);assert.equal((await req('commercial/pdf?id=x')).status,403);
+ cookie=adminCookie;assert.ok((await ok('bootstrap?edition='+e.id)).records.contacts.some(x=>x.id===otherLead.id));assert.ok((await ok('backup')).records.contacts.some(x=>x.id===mine.id));
+ const audit=(await ok('security/status')).audit;assert.ok(audit.some(x=>x.actor===staff.id&&x.status===403&&x.route==='marketing/contacts-export'));assert.ok(audit.some(x=>x.actor===staff.id&&x.route==='v5/member-import'&&x.status===200));
+ await ok('users/manage','POST',{id:staff.id,role:'Member',active:true,permissions:{contacts:true,import:false}});
+ cookie=staffCookie;assert.equal((await req('bootstrap')).status,401);
+ cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;assert.equal((await req('v5/member-import','POST',{brandId:'fte',mode:'skip',rows:[lead]})).status,403);
+ const liveStaffCookie=cookie;cookie=adminCookie;await ok('v5/event-access','POST',{userId:staff.id,eventIds:[]});cookie=liveStaffCookie;assert.equal((await req('v5/member-update','POST',patch)).status,404);assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead})).status,404);assert.equal((await ok('bootstrap')).records.contacts.length,0);
+ cookie=adminCookie;await ok('users/manage','POST',{id:staff.id,role:'Member',active:false});cookie=liveStaffCookie;assert.equal((await req('bootstrap')).status,401);cookie=adminCookie;
+
  await ok('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true},{'X-CRM-Brand':empty.id});
  assert.equal((await req('bootstrap?brand='+empty.id)).status,404);
  assert.ok(!(await ok('v5/brands')).brands.some(b=>b.id===empty.id));
- await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,1);await stop();
+ await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,4);await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
