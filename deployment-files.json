@@ -13,6 +13,7 @@
   "SECURITY-AND-RECOVERY.md",
   "SMTP-SETUP.md",
   "Start-on-Mac.command",
+  "TRANSACTIONAL.md",
   "WEBSITE-INTEGRATION.md",
   "WORKFLOW-AUTOMATION.md",
   "access.test.mjs",
@@ -80,5 +81,7 @@
   "studio.test.mjs",
   "task-assignment.test.mjs",
   "test.mjs",
+  "transactional.mjs",
+  "transactional.test.mjs",
   "workflow-smtp.test.mjs"
 ]

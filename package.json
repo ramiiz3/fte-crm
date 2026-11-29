@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "test": "node --test test.mjs marketing.test.mjs studio.test.mjs sequences.test.mjs intelligence.test.mjs commercial.test.mjs capture.test.mjs security.test.mjs access.test.mjs inbox.test.mjs profitability.test.mjs calendar.test.mjs ownership.test.mjs production.test.mjs pwa.test.mjs hosted-overlap.test.mjs task-assignment.test.mjs ownership-assignment.test.mjs audience-management.test.mjs smtp-marketing.test.mjs lead-routing.test.mjs workflow-smtp.test.mjs",
+    "test": "node --test test.mjs marketing.test.mjs studio.test.mjs sequences.test.mjs intelligence.test.mjs commercial.test.mjs capture.test.mjs security.test.mjs access.test.mjs inbox.test.mjs profitability.test.mjs calendar.test.mjs ownership.test.mjs production.test.mjs pwa.test.mjs hosted-overlap.test.mjs task-assignment.test.mjs ownership-assignment.test.mjs audience-management.test.mjs smtp-marketing.test.mjs lead-routing.test.mjs workflow-smtp.test.mjs transactional.test.mjs",
     "restore": "node restore-backup.mjs",
     "prepare:deployment": "node prepare-deployment.mjs",
     "cron": "node cron-tick.mjs"
