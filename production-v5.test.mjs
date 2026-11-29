@@ -83,9 +83,29 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const liveStaffCookie=cookie;cookie=adminCookie;await ok('v5/event-access','POST',{userId:staff.id,eventIds:[]});cookie=liveStaffCookie;assert.equal((await req('v5/member-update','POST',patch)).status,404);assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead})).status,404);assert.equal((await ok('bootstrap')).records.contacts.length,0);
  cookie=adminCookie;await ok('users/manage','POST',{id:staff.id,role:'Member',active:false});cookie=liveStaffCookie;assert.equal((await req('bootstrap')).status,401);cookie=adminCookie;
 
+ // Administrator deletion of an unused event is atomic, scoped, and backed up.
+ const removable=await ok('v5/brands','POST',{name:'Unused brand'}),unused=await ok('records/events','POST',{name:'Unused edition',brandId:removable.id},{'X-CRM-Brand':removable.id});
+ const scope={'X-CRM-Brand':removable.id};
+ assert.equal((await req('records/events/'+unused.id,'DELETE',{} ,scope)).status,400);
+ assert.equal((await req('records/events/'+unused.id,'DELETE',{confirm:true},{'X-CRM-Brand':other.id})).status,404);
+ assert.equal((await req('records/events/'+e.id,'DELETE',{confirm:true})).status,409);
+ await ok('users/manage','POST',{id:staff.id,role:'Member',active:true,permissions:{contacts:true,import:true}});
+ await ok('v5/event-access','POST',{userId:staff.id,eventIds:[unused.id]});
+ cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;
+ assert.equal((await req('records/events/'+unused.id,'DELETE',{confirm:true},scope)).status,403);cookie=adminCookie;
+ const backupsBefore=readdirSync(join(dir,'backups')).length;
+ await ok('records/events/'+unused.id,'DELETE',{confirm:true},scope);
+ assert.equal(readdirSync(join(dir,'backups')).length,backupsBefore+1);
+ assert.equal((await ok('bootstrap?brand='+removable.id)).records.events.length,0);
+ assert.equal((await req('bootstrap?brand='+removable.id+'&edition='+unused.id)).status,404);
+ assert.ok(!(await ok('v5/event-access')).grants.some(x=>x.event_id===unused.id));
+ assert.equal((await ok('v5/brand-management')).brands.find(x=>x.id===removable.id).canDelete,true);
+ await ok('v5/brand-management','POST',{action:'delete',id:removable.id,confirm:true},scope);
+ assert.equal((await req('bootstrap?brand='+removable.id)).status,404);
+ assert.equal((await ok('bootstrap?brand='+other.id)).records.events[0].id,event.id);
  await ok('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true},{'X-CRM-Brand':empty.id});
  assert.equal((await req('bootstrap?brand='+empty.id)).status,404);
  assert.ok(!(await ok('v5/brands')).brands.some(b=>b.id===empty.id));
- await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,4);await stop();
+ await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await req('bootstrap?brand='+removable.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,4);await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
