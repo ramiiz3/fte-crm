@@ -84,3 +84,73 @@ dialog.email-composer{width:min(1340px,calc(100% - 32px));max-height:94vh}.email
 
 /* Safe email preview inside workflow review. */
 .seqflow .seqstep>div{flex:1;min-width:0}.seq-email-preview{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px}.seq-email-preview summary{cursor:pointer;font-weight:600}.seq-email-preview .email-preview-frame{height:420px}
+
+/* CRM 5.0 edition identities. Default FTE and Dubai preserve the original palette. */
+body[data-edition-theme="riyadh"]{--accent:#9bf2c6;--primary:#138654;--cyan:#52e4a3;--blue:#37b989;--violet:#86dca7;--teal:#58e9ca;--focus:#6ee7b7;--grad:linear-gradient(112deg,#087950,#147c59 50%,#267b68);--edition-glow:#0eaa7540;--edition-glow2:#54b99b30;--edition-hero:#0b2928;--edition-hero2:#133b31;--edition-grid:#83e9c7;--edition-light:#def8e9}
+body[data-edition-theme="bengaluru"]{--accent:#ffd3a1;--primary:#a94a12;--cyan:#ffb96c;--blue:#ef8c45;--violet:#f0bf84;--teal:#63d8a2;--focus:#ffb96c;--grad:linear-gradient(112deg,#a9440c,#a95712 50%,#177549);--edition-glow:#d96b2240;--edition-glow2:#16a56830;--edition-hero:#29241e;--edition-hero2:#17392d;--edition-grid:#ffb678;--edition-light:#fff0de}
+body[data-edition-theme="growthx"]{--accent:#ffbd9b;--primary:#a34b76;--cyan:#ffb563;--blue:#e76883;--violet:#c28bff;--teal:#f5ca85;--focus:#ffb579;--grad:linear-gradient(112deg,#b34b16,#b33e65 48%,#7738b8);--edition-glow:#e76b3240;--edition-glow2:#a64fd130;--edition-hero:#2e1b32;--edition-hero2:#391c42;--edition-grid:#ffac7d;--edition-light:#fff0e9}
+body[data-edition-theme="custom"]{--accent:#a9d9ee;--primary:#356a86;--cyan:#7ccbe2;--blue:#81a8ed;--violet:#b5b1e4;--teal:#72cfc8;--focus:#81cce6;--grad:linear-gradient(112deg,#24647d,#475a9a);--edition-glow:#4488aa35;--edition-glow2:#737bc530;--edition-hero:#172b39;--edition-hero2:#242c48;--edition-grid:#a9d9ee;--edition-light:#e6f3fa}
+body.light[data-edition-theme="riyadh"]{--accent:#096345;--cyan:#087b53;--blue:#21765e;--violet:#427c4d;--teal:#087e72;--focus:#087b53}
+body.light[data-edition-theme="bengaluru"]{--accent:#984009;--cyan:#a84a0b;--blue:#ad4c0c;--violet:#89512a;--teal:#08774e;--focus:#a84a0b}
+body.light[data-edition-theme="growthx"]{--accent:#9c3c57;--cyan:#aa4b13;--blue:#aa4264;--violet:#7939b3;--teal:#986011;--focus:#a84367}
+body.light[data-edition-theme="custom"]{--accent:#285e78;--cyan:#286985;--blue:#3e62a2;--violet:#5c5594;--teal:#236d69;--focus:#286985}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]){background:radial-gradient(ellipse at 95% 0%,var(--edition-glow),transparent 45%),radial-gradient(ellipse at 25% 0%,var(--edition-glow2),transparent 42%),var(--bg);accent-color:var(--primary)}
+body.light:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]){background:radial-gradient(ellipse at 95% 0%,var(--edition-light),transparent 48%),radial-gradient(ellipse at 20% 0%,var(--edition-glow2),transparent 42%),var(--bg)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(.nav.active,.avatar){color:var(--accent);background:linear-gradient(105deg,var(--edition-glow),var(--edition-glow2));border-color:color-mix(in srgb,var(--accent) 28%,var(--line))}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .nav.active{box-shadow:inset 3px 0 var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .btn.primary{border-color:color-mix(in srgb,var(--primary) 65%,white);box-shadow:0 5px 16px var(--edition-glow)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero{background:radial-gradient(ellipse at 95% 15%,var(--edition-glow),transparent 60%),radial-gradient(ellipse at 70% 100%,var(--edition-glow2),transparent 65%),linear-gradient(108deg,var(--edition-hero),#111927 55%,var(--edition-hero2));border-color:color-mix(in srgb,var(--edition-grid) 35%,#132335);color:#f2f7ff}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero:before{background-image:linear-gradient(color-mix(in srgb,var(--edition-grid) 7%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--edition-grid) 7%,transparent) 1px,transparent 1px)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero:after{background:none}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero .eyebrow{color:var(--edition-grid)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero-visual img{filter:drop-shadow(0 0 14px var(--edition-glow))}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .bar{background:var(--grad)}
+/* The supplied artwork stays transparent, regardless of the selected palette. */
+.sidebar .fte-logo{background:transparent;border-radius:0;padding:0}
+body.light .sidebar .edition-logo.logo-light{filter:drop-shadow(0 1px 1px #102136aa) drop-shadow(0 0 1px #10213680)}
+.workspace-wordmark{font-size:clamp(18px,2vw,30px);text-align:center;overflow-wrap:anywhere;color:var(--accent)}.hero .workspace-wordmark{color:#f2f7ff}
+
+/* Automatic edition identity: whole-workspace surfaces, not just accents.
+   The default and Dubai palettes intentionally inherit the original FTE CSS. */
+body[data-edition-theme="riyadh"]{--bg:#081c17;--sidebar:#0a231c;--panel:#102c24;--panel2:#163b30;--line:#285447;--text:#edf9f2;--muted:#b0cdbf;--surface:linear-gradient(145deg,#153a2e,#102a22 80%);--shadow:0 12px 32px #031a1238;--edition-hero:#0a2b1e;--edition-hero2:#15523a;--edition-glow:#0eaa7540;--edition-glow2:#54b99b30}
+body.light[data-edition-theme="riyadh"]{--bg:#e9f5ee;--sidebar:#f4fbf6;--panel:#fbfffc;--panel2:#e2f1e8;--line:#bad9c7;--text:#10372a;--muted:#426b58;--surface:linear-gradient(145deg,#fff,#eff9f2 80%);--shadow:0 8px 26px #12452e10;--edition-light:#d2f4e0}
+body[data-edition-theme="bengaluru"]{--bg:#17201a;--sidebar:#1d241c;--panel:#292b22;--panel2:#35392b;--line:#555743;--text:#fffaf2;--muted:#d6cbb8;--accent:#ffce97;--cyan:#ffb96c;--blue:#ffab5a;--violet:#f7edda;--teal:#63d8a2;--surface:linear-gradient(145deg,#352d24,#1c3027 88%);--shadow:0 12px 32px #16190d38;--edition-hero:#402719;--edition-hero2:#134632;--edition-grid:#ffca91;--grad:linear-gradient(112deg,#b64b0b,#9b5016 46%,#166b43 100%)}
+body.light[data-edition-theme="bengaluru"]{--bg:#fff9ef;--sidebar:#fffcf6;--panel:#fffefa;--panel2:#f2f3e7;--line:#dfd4bd;--text:#273a2d;--muted:#596650;--accent:#99400a;--cyan:#ad4b0b;--blue:#ad4b0b;--violet:#796340;--teal:#08774e;--surface:linear-gradient(145deg,#fff,#f8fbf3 80%);--shadow:0 8px 26px #7c572911;--edition-light:#ffe7c9;--edition-glow2:#2e986929}
+body[data-edition-theme="growthx"]{--bg:#211323;--sidebar:#27182c;--panel:#342237;--panel2:#422943;--line:#64415e;--text:#fff3fa;--muted:#d5b9cd;--surface:linear-gradient(145deg,#44283f,#2c1d35 80%);--shadow:0 12px 32px #1a0b2338}
+body.light[data-edition-theme="growthx"]{--bg:#fff2f0;--sidebar:#fff8f5;--panel:#fffcfb;--panel2:#f8e6ed;--line:#e7c7d8;--text:#48243d;--muted:#79556c;--surface:linear-gradient(145deg,#fff,#fdf1f5 80%);--shadow:0 8px 26px #6b31510e}
+body[data-edition-theme="custom"]{--bg:#111e27;--sidebar:#162630;--panel:#1a2b36;--panel2:#233a48;--line:#385566;--text:#eff8fc;--muted:#abc4d0;--surface:linear-gradient(145deg,#233a48,#192c37 80%)}
+body.light[data-edition-theme="custom"]{--bg:#eef6f9;--sidebar:#f7fbfd;--panel:#fcfeff;--panel2:#e5eff4;--line:#c2d7e0;--text:#203c4c;--muted:#4c6877;--surface:linear-gradient(145deg,#fff,#f0f7fa 80%)}
+/* Recolour original hard-coded blue controls across existing modules. Keep
+   semantic success/error colours and the HTML email preview's own design. */
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .live-dot{background:var(--teal);box-shadow:0 0 10px var(--edition-glow)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero .btn:not(.primary){background:color-mix(in srgb,var(--edition-hero) 75%,#fff 5%);border-color:color-mix(in srgb,var(--edition-grid) 36%,var(--edition-hero));color:#fff}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero .muted{color:#d5e4df}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .hero-label{color:#d5e4df}
+body.light:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(input,select,textarea){background:var(--panel)}
+body.light:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .contact-sheet [data-sheet-key]{background:transparent}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(.team-progress span,.seqnumber){background:var(--grad)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(.aud-metrics .panel,.intel-banner){border-top-color:var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .intel-banner{background:linear-gradient(110deg,var(--edition-glow),var(--edition-glow2)),var(--surface)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .aud-active{border-color:var(--cyan)!important;background:color-mix(in srgb,var(--accent) 15%,var(--panel))!important}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(.aud-table input[type=checkbox],.aud-pick input[type=checkbox],#importrestore){accent-color:var(--primary)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .aud-tag{background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .seqstep:not(:last-child):after{border-left-color:var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .seqstep.seqcurrent{border-color:var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .mail-unread td:first-child{border-left-color:var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) :is(.cal-cell:hover,.cal-cell.selected){box-shadow:inset 0 0 0 2px var(--focus)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .cal-cell.current>strong{color:var(--accent)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .cal-cell:focus-visible{outline-color:var(--focus)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .cal-chip.meeting{color:var(--violet);background:color-mix(in srgb,var(--violet) 13%,var(--panel));border-left-color:var(--violet)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .cal-chip.event{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,var(--panel));border-left-color:var(--cyan)}
+body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edition-theme="growthx"],[data-edition-theme="custom"]) .cal-chip.task{color:var(--teal);background:color-mix(in srgb,var(--teal) 13%,var(--panel));border-left-color:var(--teal)}
+/* A clean, transparent logo in both modes. White lettering stays legible in light mode using a subtle outline, never a backing rectangle. */
+.sidebar .fte-logo{background:transparent;border-radius:0;padding:0;box-shadow:none}
+/* Keep the brand and edition selectors usable without the removed colour menu. */
+.topbar:has(#brandfilter){gap:9px;padding-inline:20px}
+.topbar:has(#brandfilter) .workspace{min-width:0;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.topbar:has(#brandfilter) .global{flex:1 1 130px;min-width:70px;max-width:235px}
+.topbar:has(#brandfilter) .spacer{flex:0 0 0}
+.topbar:has(#brandfilter) :is(#brandfilter,#eventfilter){min-width:0;max-width:180px;text-overflow:ellipsis}
+@media(max-width:1250px){.topbar:has(#brandfilter) .workspace{display:none}}
+@media(max-width:1000px){.topbar:has(#brandfilter){height:auto;min-height:72px;flex-wrap:wrap;padding-block:10px}}
+@media(max-width:760px){.topbar:has(#brandfilter){gap:7px;padding:8px 12px;min-height:62px}.topbar:has(#brandfilter) :is(#brandfilter,#eventfilter){max-width:42vw}.topbar:has(#brandfilter) .global{display:none}}

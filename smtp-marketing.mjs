@@ -69,12 +69,12 @@ export function registerSmtpCampaign(db,c,env=process.env){const cfg=smtpSetting
 export function smtpCampaign(db,id){return db.prepare('SELECT * FROM smtp_campaigns WHERE campaign=?').get(id);}
 export function smtpReports(db,id){return db.prepare("SELECT recipient,state,created,messageId,error FROM smtp_attempts WHERE campaign=? AND kind='Campaign' ORDER BY created DESC LIMIT 200").all(id);}
 // At most one recipient per scheduler invocation: never hold the hosted operation lock for a large batch.
-export function makeSmtpWorker({db,get,eligible,canRun=()=>true,env=process.env,send=smtpTransport,clock=()=>new Date().toISOString()}){
+export function makeSmtpWorker({db,get,eligible,canRun=()=>true,env=process.env,envFor=()=>env,send=smtpTransport,clock=()=>new Date().toISOString()}){
  let busy=false;
  const mark=(id,state,error='')=>db.prepare('UPDATE studio_queue SET state=?,error=?,finished=? WHERE campaign=?').run(state,error,clock(),id);
  return async function tick(){if(busy)return;busy=true;try{
  const at=clock(),q=db.prepare("SELECT q.*,s.sender FROM studio_queue q JOIN smtp_campaigns s ON s.campaign=q.campaign WHERE q.state='Queued' AND q.due<=? ORDER BY q.due,q.created").all(at).find(q=>canRun(q.campaign));if(!q)return;
- const c=get(q.campaign),bulk=db.prepare('SELECT * FROM studio_bulk WHERE campaign=?').get(q.campaign),cfg=smtpSettings(env);
+ const c=get(q.campaign),bulk=db.prepare('SELECT * FROM studio_bulk WHERE campaign=?').get(q.campaign),cfg=smtpSettings(c?envFor(c):{});
  if(!isSmtp(c)||!bulk||fingerprint(c,[])!==bulk.contentHash){mark(q.campaign,'Review','Campaign changed; review before sending.');return;}
  if(!cfg.configured||q.sender!==cfg.user||!cfg.https||!cfg.address){mark(q.campaign,'Review','SMTP settings changed or are incomplete. Review before sending.');return;}
  if(Date.parse(at)-Date.parse(q.due)>WINDOW){mark(q.campaign,'Review','Schedule missed by more than 24 hours. Review prior submissions before continuing.');return;}
