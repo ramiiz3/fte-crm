@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {checkDatabase,lockData} from './security.mjs';
+import {checkDatabase,lockData,quarantineNewOutbound} from './security.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 if(fs.existsSync(path.join(root,'.env')))process.loadEnvFile(path.join(root,'.env'));
 const dir=process.env.CRM_DATA_DIR||path.join(root,'data');const dbfile=path.join(dir,'crm.sqlite');
@@ -15,7 +15,7 @@ try{
  checkDatabase(dbfile);fs.mkdirSync(output,{mode:0o700});created=true;
  const privateDir=path.join(output,'private-data');fs.mkdirSync(privateDir,{mode:0o700});
  const out=path.join(privateDir,'crm.sqlite');const src=new DatabaseSync(dbfile,{readOnly:true});try{if(!src.prepare("SELECT 1 FROM users WHERE role='Admin' LIMIT 1").get())throw Error('Create an administrator account before migration.');src.prepare('VACUUM INTO ?').run(out);}finally{src.close();}
- fs.chmodSync(out,0o600);const dest=new DatabaseSync(out);try{dest.exec(`BEGIN IMMEDIATE; DELETE FROM sessions; UPDATE studio_queue SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Queued','Dispatching'); UPDATE studio_batches SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state='Dispatching'; UPDATE sequence_runs SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Active','Paused'); UPDATE capture_sources SET enabled=0; UPDATE brevo_drafts SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Creating','Draft'); UPDATE mail_jobs SET state='Review' WHERE state IN ('Queued','Sending'); UPDATE invoice_email_log SET status='Review' WHERE status='Submitting'; COMMIT;`);}finally{dest.close();}checkDatabase(out);
+ fs.chmodSync(out,0o600);const dest=new DatabaseSync(out);try{dest.exec(`BEGIN IMMEDIATE; DELETE FROM sessions; UPDATE studio_queue SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Queued','Dispatching'); UPDATE studio_batches SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state='Dispatching'; UPDATE sequence_runs SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Active','Paused'); UPDATE capture_sources SET enabled=0; UPDATE brevo_drafts SET state='Review',error='Deployment migration: reconcile with Brevo' WHERE state IN ('Creating','Draft'); UPDATE mail_jobs SET state='Review' WHERE state IN ('Queued','Sending'); UPDATE invoice_email_log SET status='Review' WHERE status='Submitting';`);quarantineNewOutbound(dest);dest.exec('COMMIT');}finally{dest.close();}checkDatabase(out);
  const source=path.join(output,'source');fs.mkdirSync(source,{mode:0o700});
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'deployment-files.json'),'utf8'));
  for(const name of manifest){const src=path.join(root,name),dest=path.join(source,name);if(!fs.lstatSync(src).isFile())throw Error('Unexpected source file: '+name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(src,dest);}

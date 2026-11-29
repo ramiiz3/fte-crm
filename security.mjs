@@ -65,6 +65,29 @@ export function checkDatabase(file){
  return true;
  }finally{d.close();}
 }
+// Recovery/migration must quarantine newer automation tables too; older snapshots may not contain them.
+export function quarantineNewOutbound(db){
+ const has=t=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
+ db.exec("UPDATE sequence_runs SET state='Review',error='Recovered database: reconcile website enrolments and prior sends before restarting' WHERE state='Listening'");
+ if(has('acknowledgement_rules'))db.exec("UPDATE acknowledgement_rules SET state='Paused',tested='' WHERE state='Active'");
+ if(has('acknowledgement_jobs'))db.exec("UPDATE acknowledgement_jobs SET state='Review',error='Recovered database: reconcile prior sends before restarting' WHERE state IN ('Queued','Sending')");
+ if(has('smtp_attempts'))db.exec("UPDATE smtp_attempts SET state='Review',error='Recovered database: reconcile SMTP delivery logs' WHERE state='Sending'");
+}
+// Previously delivered unsubscribe links must survive rollback, along with the rolling SMTP quota.
+export function preserveSmtpRecovery(old,staged){
+ const has=(d,t)=>!!d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
+ if(has(old,'smtp_unsubscribe')){
+  staged.exec('CREATE TABLE IF NOT EXISTS smtp_unsubscribe(tokenHash TEXT PRIMARY KEY,email TEXT NOT NULL,created TEXT NOT NULL)');
+  const add=staged.prepare('INSERT OR IGNORE INTO smtp_unsubscribe(tokenHash,email,created) VALUES(?,?,?)');
+  for(const r of old.prepare('SELECT tokenHash,email,created FROM smtp_unsubscribe').iterate())add.run(r.tokenHash,r.email,r.created);
+ }
+ if(has(old,'smtp_attempts')){
+  staged.exec('CREATE TABLE IF NOT EXISTS smtp_attempts(id TEXT PRIMARY KEY,campaign TEXT NOT NULL,recipient TEXT NOT NULL,sender TEXT NOT NULL,created TEXT NOT NULL,state TEXT NOT NULL,kind TEXT NOT NULL,messageId TEXT,error TEXT)');
+  const add=staged.prepare('INSERT OR IGNORE INTO smtp_attempts(id,campaign,recipient,sender,created,state,kind,messageId,error) VALUES(?,?,?,?,?,?,?,?,?)');
+  const cutoff=new Date(Date.now()-86400000).toISOString();
+  for(const r of old.prepare('SELECT * FROM smtp_attempts WHERE created>?').iterate(cutoff))add.run(r.id,r.campaign,r.recipient,r.sender,r.created,'Review',r.kind,r.messageId,'Preserved SMTP quota after recovery; reconcile provider logs');
+ }
+}
 export function installSecurity(db,dir){
  db.exec(`CREATE TABLE IF NOT EXISTS security_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS security_audit(id INTEGER PRIMARY KEY,created TEXT NOT NULL,actor TEXT NOT NULL,method TEXT NOT NULL,route TEXT NOT NULL,status INTEGER NOT NULL);`);
  if(!db.prepare("SELECT value FROM security_meta WHERE key='schema'").get()){

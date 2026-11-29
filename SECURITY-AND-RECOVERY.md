@@ -16,3 +16,6 @@ Automatic snapshots are created on first startup with an existing account (or af
 Only remove a stale data/.fte-running.lock after confirming its PID is no longer running. Never restore while the CRM is active. Keep backup files private.
 
 Hosted v4.0.3 also records live instances in `.fte-hosted-presence.sqlite` and serializes hosted operations with `.fte-hosted-operations.sqlite`. Leave these private files in place. The restore tool checks the hosted presence registry as well as the legacy PID lock; stop every instance before recovery.
+
+## Recovery after automatic workflow and payment updates
+Offline restore and migration also quarantine automatic website workflows and pending acknowledgement jobs. Restore retains later SMTP unsubscribe links and attempts within the previous 24 hours for quota accounting. The restored database is still a historical snapshot: reconcile later registrations, payment receipts, invoices, consent changes and provider delivery logs before enabling website sources or outbound email. Start the restored instance with outbound disabled, never test a restore against the live production database, and keep the pre-restore recovery copy.
