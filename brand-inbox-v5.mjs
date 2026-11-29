@@ -12,18 +12,18 @@ export function stopBrandReplies(db,brand,sender,m,onMatch=()=>{}){
  let count=0;for(const r of rows){if(!refs.has(r.messageId))continue;const n=Number(db.prepare('UPDATE sequence_members SET stopped=? WHERE run=? AND contact=? AND stopped IS NULL').run(m.received,r.run,r.contact).changes);if(n){count+=n;onMatch({run:r.run,emailContact:r.contact,eventId:JSON.parse(r.filter).eventId||'',address:norm(m.address)});}}
  return count;
 }
-export function createBrandInboxes({db,atomic,contacts,users,env=process.env,transport,onMatch=()=>{}}){
+export function createBrandInboxes({db,atomic,contacts,users,env=process.env,legacyConfig=null,transport,onMatch=()=>{}}){
  const instances=new Map();
  const get=brand=>{
   if(!db.prepare('SELECT 1 FROM v5_brands WHERE id=?').get(brand))throw Object.assign(Error('Brand not found'),{status:404});
   const cfg=smtpSettings(brandSmtpEnv(db,brand,env));
-  if(!cfg.configured)return createInbox({db,config:null,namespace:brand,contacts:()=>[],users:()=>[],atomic,transport});
-  const config=validateConfig({email:cfg.user,user:cfg.user,password:cfg.pass,name:cfg.name,imapHost:'imap.hostinger.com',smtpHost:'smtp.hostinger.com',imapPort:993,smtpPort:465});
-  const existing=instances.get(brand);if(existing?.sender===cfg.user)return existing.inbox;
+  if(!cfg.configured&&!(brand===DEFAULT_BRAND&&legacyConfig))return createInbox({db,config:null,namespace:brand,contacts:()=>[],users:()=>[],atomic,transport});
+  const config=brand===DEFAULT_BRAND&&legacyConfig?legacyConfig:validateConfig({email:cfg.user,user:cfg.user,password:cfg.pass,name:cfg.name,imapHost:'imap.hostinger.com',smtpHost:'smtp.hostinger.com',imapPort:993,smtpPort:465});
+  const existing=instances.get(brand);if(existing?.sender===config.email)return existing.inbox;
   // Ambiguous addresses across editions are deliberately not linked to a random lead.
   const scoped=()=>contacts().filter(c=>(c.eventId?db.prepare('SELECT brand_id FROM v5_events WHERE id=?').get(c.eventId)?.brand_id:DEFAULT_BRAND)===brand);
-  const inbox=createInbox({db,config,namespace:brand,contacts:scoped,users:()=>users().filter(u=>u.role==='Admin'||db.prepare('SELECT 1 FROM v5_event_access a JOIN v5_events e ON e.id=a.event_id WHERE a.user_id=? AND e.brand_id=?').get(u.id,brand)),atomic,transport,uniqueContact:true,stopReplies:m=>stopBrandReplies(db,brand,cfg.user,m,r=>onMatch({...r,brandId:brand}))});
-  instances.set(brand,{sender:cfg.user,inbox});return inbox;
+  const inbox=createInbox({db,config,namespace:brand===DEFAULT_BRAND&&legacyConfig?'':brand,contacts:scoped,users:()=>users().filter(u=>u.role==='Admin'||db.prepare('SELECT 1 FROM v5_event_access a JOIN v5_events e ON e.id=a.event_id WHERE a.user_id=? AND e.brand_id=?').get(u.id,brand)),atomic,transport,uniqueContact:true,stopReplies:m=>stopBrandReplies(db,brand,config.email,m,r=>onMatch({...r,brandId:brand}))});
+  instances.set(brand,{sender:config.email,inbox});return inbox;
  };
  return {get};
 }

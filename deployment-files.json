@@ -122,5 +122,6 @@
   "migration-links-v5.mjs",
   "migration-links-v5.test.mjs",
   "release-preflight-v5.mjs",
-  "production-migration-v5.mjs"
+  "production-migration-v5.mjs",
+  "production-v5.test.mjs"
 ]

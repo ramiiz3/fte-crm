@@ -24,7 +24,7 @@ test('automatic workspace colour and both logos follow the same authorized editi
  assert.match(app,/dataset\.editionTheme=appearance\.theme/);
  assert.match(app,/workspaceLogo\(appearance\)/);assert.match(app,/src="\$\{esc\(appearance.logo\)\}"/);
  assert.doesNotMatch(app,/workspace-colour|saveWorkspaceColour|getWorkspaceColour|colourControl/);
- assert.match(html,/style\.css\?v=5\.0-default-blue14/);
+ assert.match(html,/style\.css\?v=5\.0-production1/);
 });
 test('whole workspace uses edition surfaces in both modes; blue remains original',()=>{
  const css=readFileSync('public/style.css','utf8');

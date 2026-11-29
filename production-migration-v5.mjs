@@ -20,6 +20,11 @@ export function migrateFoundationV5(db){
   // Remove migration-only lead snapshots; actual CRM leads remain in records, independent marketing directory remains intact.
   db.exec('DELETE FROM v5_leads');installEditionScope(db);
   db.exec(`CREATE TABLE IF NOT EXISTS v5_event_access(user_id TEXT NOT NULL REFERENCES users(id),event_id TEXT NOT NULL REFERENCES v5_events(id),PRIMARY KEY(user_id,event_id))`);
+  // Existing employee assignments remain visible; preserve the former management access for existing FTE editions.
+  db.exec(`INSERT OR IGNORE INTO v5_event_access SELECT u.id,e.id FROM users u CROSS JOIN v5_events e WHERE u.role IN ('CEO','Accountant');
+  INSERT OR IGNORE INTO v5_event_access SELECT u.id,e.id FROM records r JOIN users u ON u.id=json_extract(r.data,'$.owner') JOIN v5_events e ON e.id=json_extract(r.data,'$.eventId') WHERE u.role<>'Admin';`);
+  // An old approval references legacy audience IDs and hashes. Never resend automatically after converting recipients.
+  db.exec("UPDATE studio_queue SET state='Review',error='CRM 5 migration: review legacy approval before sending' WHERE state IN ('Queued','Dispatching'); UPDATE sequence_runs SET state='Review',error='CRM 5 migration: recreate legacy workflow with the new email directory before activating' WHERE state IN ('Active','Listening','Paused');");
   return {events:report.events,contacts:report.contacts,legacyMarketingContacts:report.marketingSourceRecords,...links};
 }
 // Called only in a future coordinated cutover, with all old server processes stopped.
