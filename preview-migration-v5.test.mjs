@@ -41,5 +41,18 @@ test('Existing CRM backup opens in isolated v5 UI/API without changing original,
   assert.equal(existsSync(join(dir,'must-not-open')),false);assert.deepEqual(readFileSync(file),before);
   const copy=readdirSync(dir).find(n=>n.startsWith('fte-crm5-dev-'));assert.ok(copy);await stop();assert.equal(existsSync(join(dir,copy)),false);assert.deepEqual(readFileSync(file),before);
   const snapshot=new DatabaseSync(file,{readOnly:true});assert.equal(snapshot.prepare('SELECT enabled FROM capture_sources WHERE id=?').get(src.id).enabled,1);snapshot.close();
+  // Exercise the actual hosted startup path against another disposable copy, not a development database.
+  const hosted=join(dir,'hosted-candidate');mkdirSync(hosted);copyFileSync(file,join(hosted,'crm.sqlite'));
+  const config={NODE_ENV:'production',CRM5_HOSTED_CANDIDATE:'1',CRM_OUTBOUND_ENABLED:'0',CRM_DATA_DIR:hosted,CRM_PUBLIC_ORIGIN:'https://crm.example.test',CRM_CRON_TOKEN:'b'.repeat(64)};
+  await start(config);assert.equal((await ok('health')).version,'5.0.0-hosted-candidate');
+  cookie=(await req('login','POST',{email:'admin@example.test',password:'test-password-1234'})).cookie;assert.ok(cookie);
+  const live=await ok('bootstrap?edition='+ev.id);assert.equal(live.crm5Development,true);assert.equal(live.records.contacts[0].id,lead.id);
+  const brand=await ok('v5/brands','POST',{name:'GrowthX Expo'});const e2=await ok('records/events','POST',{name:'GrowthX test',brandId:brand.id});
+  assert.equal((await ok('bootstrap?brand='+brand.id+'&edition='+e2.id)).records.contacts.length,0);
+  assert.equal((await req('marketing/schedule','POST',{id:camp.id})).status,409);
+  assert.equal((await req('capture/submit','POST',{submissionId:'hosted-test',name:'Test',email:'nobody@example.test'},src.token)).status,409);
+  await stop();await start(config);cookie=(await req('login','POST',{email:'admin@example.test',password:'test-password-1234'})).cookie;assert.ok(cookie);assert.equal((await ok('bootstrap?brand='+brand.id+'&edition='+e2.id)).records.events[0].id,e2.id);await stop();
+  const migratedHosted=new DatabaseSync(join(hosted,'crm.sqlite'),{readOnly:true});try{assert.ok(migratedHosted.prepare("SELECT value FROM v5_meta WHERE key='persistent-migration'").get());assert.equal(migratedHosted.prepare('SELECT enabled FROM capture_sources WHERE id=?').get(src.id).enabled,1);}finally{migratedHosted.close();}
+  assert.deepEqual(readFileSync(file),before);
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });

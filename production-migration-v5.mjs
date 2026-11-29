@@ -1,6 +1,6 @@
-// Release preparation only: no production startup invocation until v5 runtime cutover is ready.
+// Transactional v5 foundation migration, protected by an exclusive process lock.
 import {DatabaseSync} from 'node:sqlite';
-import {chmodSync,existsSync,lstatSync,mkdirSync,renameSync,rmSync} from 'node:fs';
+import {chmodSync,existsSync,lstatSync,mkdirSync,renameSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {checkDatabase,lockData} from './security.mjs';
@@ -26,8 +26,13 @@ export function migrateFoundationV5(db){
 // Existing credentials, capture sources and original queue history are not modified here.
 // No live dispatch or old-runtime restart may follow this schema change.
 export function migratePersistentDatabaseV5(dir){
+ const unlock=lockData(dir);try{return migrateLockedDatabaseV5(dir);}finally{unlock();}
+}
+// The hosted release candidate holds the exclusive data lock for its whole lifetime.
+export function migrateLockedDatabaseV5(dir){
+ const lock=join(dir,'.fte-running.lock');if(!existsSync(lock)||readFileSync(lock,'utf8').trim()!==String(process.pid))throw Error('Exclusive CRM data lock required for migration');
  const file=join(dir,'crm.sqlite');if(!existsSync(file)||!lstatSync(file).isFile())throw Error('Existing private CRM database required');
- const unlock=lockData(dir);let db,backup,partial;
+ let db,backup,partial;
  try{
   checkDatabase(file);db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   if(has(db,'v5_brands')){
@@ -42,5 +47,5 @@ export function migratePersistentDatabaseV5(dir){
   if(db.prepare('PRAGMA foreign_key_check').all().length||db.prepare('PRAGMA quick_check').get().quick_check!=='ok')throw Error('Migration integrity validation failed');
   db.prepare("INSERT INTO v5_meta VALUES('persistent-migration',?)").run(new Date().toISOString());db.exec('COMMIT');
   return {...report,backup,alreadyMigrated:false};
- }catch(e){if(db?.isTransaction)db.exec('ROLLBACK');throw e;}finally{try{db?.close();if(partial)rmSync(partial,{force:true});}finally{unlock();}}
+ }catch(e){if(db?.isTransaction)db.exec('ROLLBACK');throw e;}finally{try{db?.close();}finally{if(partial)rmSync(partial,{force:true});}}
 }
