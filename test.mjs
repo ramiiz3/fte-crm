@@ -1,4 +1,4 @@
-import {targetProgress,employeeStats} from './public/team.js';
+import {targetProgress,employeeStats,orderLeadRows} from './public/team.js';
 import {probability,weighted,forecastRows} from './public/sales.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,3 +53,30 @@ const seqTemplate=await ok('records/templates','POST',{name:'Workflow template',
 await ok('logout','POST',{});assert.equal((await call('bootstrap')).status,401);}finally{await stop();rmSync(data,{recursive:true,force:true})}});
 
 test('Forecast arithmetic, currency separation, overrides and closed exclusions',()=>{const d=[{stage:'New',amount:1000,currency:'AED',closeDate:'2030-01-01'},{stage:'Proposal',amount:1000,currency:'AED',closeDate:'2030-01-03',probability:'0'},{stage:'Qualified',amount:1000,currency:'SAR',closeDate:'2030-01-01'},{stage:'Won',amount:9000,currency:'AED',probability:10},{stage:'Lost',amount:9000,currency:'AED'},{stage:'Negotiation',amount:100,currency:'USD'}];const rows=forecastRows(d);assert.deepEqual(rows.map(x=>[x.month,x.currency,x.amount,x.weighted]),[['2030-01','AED',2000,100],['2030-01','SAR',1000,500],['Unscheduled','USD',100,80]]);assert.equal(probability(d[3]),100);assert.equal(probability(d[4]),0);});
+
+
+test('Lead sheet groups by current owner and sorts permanent IDs numerically without changing records',()=>{
+ const users=[{id:'r',name:'Ramiiz Raza'},{id:'s',name:'Shalu'},{id:'n',name:'Noorani'}];
+ const rows=[{id:'1',owner:'s',leadId:'Shalu002'},{id:'2',owner:'r',leadId:'Ramiiz010'},
+ {id:'3',owner:'n',leadId:'Noorani002'},{id:'4',owner:'r',leadId:'Ramiiz001'},
+ {id:'5',owner:'s',leadId:'Shalu001'},{id:'6',owner:'n',leadId:'Noorani001'},
+ {id:'7',owner:'r',leadId:'Ramiiz002'},{id:'8',owner:'',leadId:'Unassigned001'},
+ {id:'9',owner:'r',leadId:'Ramiiz1000'},{id:'10',owner:'r',leadId:'Ramiiz999'}];
+ const before=structuredClone(rows);
+ assert.deepEqual(orderLeadRows(rows,users,'r').map(r=>r.leadId),['Ramiiz001','Ramiiz002','Ramiiz010','Ramiiz999','Ramiiz1000','Noorani001','Noorani002','Shalu001','Shalu002','Unassigned001']);
+ assert.deepEqual(rows,before);
+});
+test('Lead ordering works across page boundaries and preserves scope and reassigned IDs',()=>{
+ const users=[{id:'r',name:'Ramiiz'},{id:'n',name:'Noorani'},{id:'s',name:'Shalu'}];
+ const rows=Array.from({length:55},(_,i)=>({id:'r'+i,owner:'r',leadId:'Ramiiz'+String(i+1).padStart(3,'0')})).reverse();
+ rows.splice(3,0,{id:'s1',owner:'s',leadId:'Shalu001'},{id:'n1',owner:'n',leadId:'Noorani001'},{id:'n2',owner:'n',leadId:'Ramiiz056'});
+ const sorted=orderLeadRows(rows,users,'r');
+ assert.equal(sorted[49].leadId,'Ramiiz050');assert.equal(sorted[50].leadId,'Ramiiz051');
+ assert.deepEqual(sorted.slice(55).map(x=>[x.owner,x.leadId]),[['n','Noorani001'],['n','Ramiiz056'],['s','Shalu001']]);
+ assert.deepEqual(orderLeadRows(rows.filter(x=>x.owner==='n'),[users[1]],'n').map(x=>x.id),['n1','n2']);
+});
+test('Lead order keeps same-name owners separate, places unassigned last, and tolerates legacy IDs',()=>{
+ const rows=[{id:'b2',owner:'b',leadId:'Alex002'},{id:'a2',owner:'a',leadId:'Alex004'},{id:'a1',owner:'a',leadId:'Alex001'},
+ {id:'b1',owner:'b',leadId:'Alex003'},{id:'old',owner:'a',created:'2025-01-01'}, {id:'unassigned',owner:'',leadId:'Other001'}, {id:'former',owner:'former',leadId:'Former001'}];
+ assert.deepEqual(orderLeadRows(rows,[{id:'a',name:'Alex'},{id:'b',name:'Alex'}]).map(x=>x.id),['a1','a2','old','b2','b1','former','unassigned']);
+});
