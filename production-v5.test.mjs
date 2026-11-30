@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {runInNewContext} from 'node:vm';
 import {DatabaseSync} from 'node:sqlite';
 const origin='https://crm.example.test', token='a'.repeat(64);
-test('Admin sidebar has the same modules in every brand and members keep restricted navigation',()=>{const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');const nav=source.match(/^const nav=.*$/m)[0],allowed=source.match(/^function pageAllowed\(k\).*$/m)[0];const evaluate=(brand,role)=>runInNewContext(nav+';'+allowed+';nav.flatMap(([,items])=>items.map(([k])=>k).filter(pageAllowed))',{brandFilter:brand,state:{crm5Development:true,readOnlyWorkspace:role!=='Admin'},isAdmin:()=>role==='Admin',canFinance:()=>role==='Admin',canManage:()=>role==='Admin'});const primary=Array.from(evaluate('fte','Admin'));assert.equal(primary.length,18);for(const brand of ['growthx','random-brand'])assert.deepEqual(Array.from(evaluate(brand,'Admin')),primary);for(const brand of ['fte','growthx'])assert.deepEqual(Array.from(evaluate(brand,'Member')),['dashboard','events','contacts','deals','tasks','registrations']);});
+test('Admin sidebar has the same modules in every brand and members keep restricted navigation',()=>{const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');const nav=source.match(/^const nav=.*$/m)[0],allowed=source.match(/^function pageAllowed\(k\).*$/m)[0];const evaluate=(brand,role)=>runInNewContext(nav+';'+allowed+';nav.flatMap(([,items])=>items.map(([k])=>k).filter(pageAllowed))',{brandFilter:brand,state:{crm5Development:true,readOnlyWorkspace:role!=='Admin',user:{role}},isAdmin:()=>role==='Admin',canFinance:()=>role==='Admin',canManage:()=>role==='Admin'});const primary=Array.from(evaluate('fte','Admin'));assert.equal(primary.length,18);for(const brand of ['growthx','random-brand'])assert.deepEqual(Array.from(evaluate(brand,'Admin')),primary);for(const brand of ['fte','growthx'])assert.deepEqual(Array.from(evaluate(brand,'Member')),['dashboard','events','contacts','deals','tasks','calendar','registrations']);});
 test('Production 5 automatically migrates real-format legacy database, accepts existing website token sends only approved brand SMTP recipients (mock), and enforces mandatory staff data boundaries',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'fte5-hosted-release-')),mock=join(dir,'smtp.mjs'),imap=join(dir,'imap.mjs'),hook=join(dir,'hook.mjs'),calls=join(dir,'calls.log');
  writeFileSync(mock,`import {appendFileSync} from 'node:fs';export default {createTransport(c){return {async sendMail(m){appendFileSync(${JSON.stringify(calls)},JSON.stringify({sender:c.auth.user,to:m.to,subject:m.subject})+'\\n');return {accepted:[m.to.address],rejected:[],messageId:'<mock@test>'};},close(){}};}}`);
@@ -96,15 +96,34 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  await ok('v5/event-team','POST',{eventId:e.id,userIds:[staff.id,second.id]});
  await ok('v5/event-access','POST',{userId:second.id,eventIds:[e.id]});
  const otherLead=await ok('records/contacts','POST',{name:'Other employee lead',email:'private@example.test',eventId:e.id,owner:second.id});
+ const meetingTime={start_at:new Date(Date.now()+86400000).toISOString(),end_at:new Date(Date.now()+90000000).toISOString()};
+ const privateMeeting=await ok('calendar/meetings','POST',{...meetingTime,title:'Private meeting',owner:second.id,event_id:e.id});
  const ceo=await ok('users','POST',{name:'CEO',email:'ceo@example.test',password:'password-123456',role:'CEO'});
  await ok('v5/event-access','POST',{userId:ceo.id,eventIds:[e.id]});
  cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;const staffCookie=cookie;
  assert.equal((await req('v5/event-team','POST',{eventId:e.id,userIds:[staff.id]})).status,403);assert.deepEqual((await ok('bootstrap')).records.events.map(x=>x.id),[e.id]);
- const init=await ok('bootstrap?edition='+e.id);assert.equal(init.records.contacts.length,0);assert.equal(init.users.length,1);assert.equal(init.audience.categories.length,0);
+ const init=await ok('bootstrap?edition='+e.id);assert.equal(init.records.contacts.length,0);assert.equal(init.users.length,1);assert.ok(init.audience.categories.some(x=>x.id===category.id));assert.ok(init.audience.categories.every(x=>Object.keys(x).sort().join(',')==='id,name'));assert.ok(!init.audience.categories.some(x=>x.id===catTwo.id));assert.deepEqual(init.audience.members,[]);
  assert.equal((await req('bootstrap?brand='+other.id)).status,404);
  const lead={name:'My new lead',email:'mine@example.test',eventId:e.id,category:'Sponsor'};
  for(const malicious of [{...lead,owner:second.id},{...lead,consent:'Yes'},{...lead,eventId:event.id},{...lead,eventId:''},{...lead,audienceId:'x'}])assert.ok((await req('v5/member-create','POST',{brandId:'fte',lead:malicious})).status>=400);
- const mine=await ok('v5/member-create','POST',{brandId:'fte',lead});assert.equal(mine.owner,staff.id);assert.equal(mine.consent,'No');
+ let mine=await ok('v5/member-create','POST',{brandId:'fte',lead});assert.equal(mine.owner,staff.id);assert.equal(mine.consent,'No');
+ // Staff may select existing category labels, never inspect the directory or approve consent.
+ let visibleLead=(await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===mine.id);
+ assert.deepEqual(await ok('v5/member-sheet','POST',{brandId:'fte',rows:[{id:mine.id,updated:visibleLead.updated,values:{audienceId:category.id}}]}),{created:0,updated:1});
+ visibleLead=(await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===mine.id);
+ assert.equal(visibleLead.audienceId,category.id);assert.equal(visibleLead.consent,'No');
+ assert.equal((await req('v5/member-update','POST',{kind:'contacts',id:mine.id,brandId:'fte',patch:{audienceId:catTwo.id}})).status,400);
+ assert.equal((await req('v5/member-update','POST',{kind:'contacts',id:mine.id,brandId:'fte',patch:{consent:'Yes'}})).status,400);
+ const staffMeeting={...meetingTime,title:'My own meeting',event_id:e.id,contact_id:mine.id};
+ const ownMeeting=await ok('calendar/meetings','POST',staffMeeting);assert.equal(ownMeeting.owner,staff.id);
+ assert.deepEqual((await ok('calendar/meetings')).meetings.map(x=>x.id),[ownMeeting.id]);
+ assert.equal((await req('calendar/meetings','POST',{...staffMeeting,id:privateMeeting.id})).status,404);
+ assert.equal((await req('calendar/meetings','POST',{...staffMeeting,owner:second.id})).status,403);
+ assert.equal((await req('calendar/meetings','POST',{...staffMeeting,event_id:event.id})).status,404);
+ assert.equal((await req('calendar/meetings','POST',{...staffMeeting,contact_id:otherLead.id})).status,404);
+ assert.equal((await ok('calendar/meetings','POST',{...staffMeeting,id:ownMeeting.id,status:'Completed'})).status,'Completed');
+ assert.ok((await ok('bootstrap?edition='+e.id)).meetings.some(x=>x.id===ownMeeting.id));mine=visibleLead;
+
  assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:{...lead,email:otherLead.email}})).status,409);
  assert.match(mine.leadId,/^Member[0-9]{3,}$/);assert.match(otherLead.leadId,/^Other[0-9]{3,}$/);assert.notEqual(mine.leadId,otherLead.leadId);
  const sheetBase={id:mine.id,updated:mine.updated,values:{tags:'AI, Sponsor prospect'}};
@@ -141,11 +160,11 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const staffView=await ok('bootstrap?edition='+e.id);assert.ok(!staffView.records.deals.some(d=>d.id===privateDeal.id));assert.equal(staffView.records.invoices.length,0);assert.equal(staffView.user.role,'Member');
  for(const endpoint of ['backup','security/status','marketing/contacts-export','v5/email-contacts','commercial/pdf?id=x','users','inbox/list'])assert.equal((await req(endpoint)).status,403);
  // Backdate an isolated test grant to exercise the real server expiry boundary.
- const testDb=new DatabaseSync(join(dir,'crm.sqlite'));testDb.prepare('UPDATE v5_meeting_access SET expires=? WHERE user_id=?').run(Date.now()-1000,staff.id);testDb.close();assert.equal((await ok('v5/meeting-access')).expires,0);
+ const testDb=new DatabaseSync(join(dir,'crm.sqlite'));testDb.exec('PRAGMA busy_timeout=5000');testDb.prepare('UPDATE v5_meeting_access SET expires=? WHERE user_id=?').run(Date.now()-1000,staff.id);testDb.close();assert.equal((await ok('v5/meeting-access')).expires,0);
  cookie=adminCookie;await ok('v5/meeting-access','POST',{userId:staff.id,minutes:10});await ok('v5/meeting-access','POST',{userId:staff.id,minutes:0});cookie=staffCookie;assert.equal((await ok('v5/meeting-access')).expires,0);
- const result=await ok('v5/member-import','POST',{brandId:'fte',mode:'fill',rows:[{name:'Imported',email:'imported-staff@example.test',eventId:e.id},{...lead,company:'My company'},{name:'Duplicate private',email:otherLead.email,eventId:e.id},{name:'Wrong event',eventId:event.id},{name:'Forged owner',eventId:e.id,owner:second.id}]});
+ const result=await ok('v5/member-import','POST',{brandId:'fte',mode:'fill',rows:[{name:'Imported',email:'imported-staff@example.test',eventId:e.id,audienceId:category.id},{...lead,company:'My company'},{name:'Duplicate private',email:otherLead.email,eventId:e.id},{name:'Wrong event',eventId:event.id},{name:'Forged owner',eventId:e.id,owner:second.id}]});
  assert.deepEqual([result.created,result.updated,result.errors.length],[1,1,3]);
- const own=await ok('bootstrap?edition='+e.id);assert.equal(own.records.contacts.length,2);assert.ok(own.records.contacts.every(x=>x.owner===staff.id));assert.equal(own.records.contacts.find(x=>x.id===mine.id).company,'My company');assert.ok(!JSON.stringify(own).includes(otherLead.email));
+ const own=await ok('bootstrap?edition='+e.id);assert.equal(own.records.contacts.length,2);assert.equal(own.records.contacts.find(x=>x.email==='imported-staff@example.test').audienceId,category.id);assert.ok(own.records.contacts.every(x=>x.owner===staff.id));assert.equal(own.records.contacts.find(x=>x.id===mine.id).company,'My company');assert.ok(!JSON.stringify(own).includes(otherLead.email));
  for(const endpoint of ['backup','security/status','security/download?name=x','marketing/contacts-export','v5/email-contacts','commercial/pdf?id=x','inbox/attachment?id=x','inbox/list','users','v5/event-access','capture/sources'])assert.equal((await req(endpoint)).status,403,endpoint);
  for(const [endpoint,method,data] of [['records/contacts/'+mine.id,'DELETE',undefined],['contact/delete-bulk','POST',{ids:[mine.id],confirm:true}],['records/contacts/'+otherLead.id,'PUT',{phone:'1'}],['contact/sheet','POST',{rows:[]}],['import/contacts','POST',{rows:[]}],['v5/email-import','POST',{rows:[]}],['marketing/audience','POST',{id:c.id}]])assert.equal((await req(endpoint,method,data)).status,403,endpoint);
  cookie=(await req('login','POST',{email:ceo.email,password:'password-123456'})).cookie;assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,0);assert.equal((await req('backup')).status,403);assert.equal((await req('commercial/pdf?id=x')).status,403);
@@ -164,12 +183,12 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  assert.equal((await req('bootstrap?brand='+other.id+'&edition='+e.id)).status,404);
  assert.equal((await req('backup','GET',undefined,otherScope)).status,403);
  assert.equal((await req('marketing/contacts-export','GET',undefined,otherScope)).status,403);
- cookie=adminCookie;assert.ok((await ok('bootstrap?edition='+e.id)).records.contacts.some(x=>x.id===otherLead.id));assert.ok((await ok('backup')).records.contacts.some(x=>x.id===mine.id));
+ cookie=adminCookie;const staffDirectory=await ok('v5/email-contacts');const staffEmail=staffDirectory.contacts.find(x=>x.email==='imported-staff@example.test');assert.equal(staffEmail.consent,0);assert.ok(staffDirectory.members.some(x=>x.contact_id===staffEmail.id&&x.category_id===category.id));assert.ok((await ok('bootstrap?edition='+e.id)).records.contacts.some(x=>x.id===otherLead.id));assert.ok((await ok('backup')).records.contacts.some(x=>x.id===mine.id));
  const audit=(await ok('security/status')).audit;assert.ok(audit.some(x=>x.actor===staff.id&&x.status===403&&x.route==='marketing/contacts-export'));assert.ok(audit.some(x=>x.actor===staff.id&&x.route==='v5/member-import'&&x.status===200));
  await ok('users/manage','POST',{id:staff.id,role:'Member',active:true,permissions:{contacts:true,import:false}});
  cookie=staffCookie;assert.equal((await req('bootstrap')).status,401);
  cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;assert.equal((await req('v5/member-import','POST',{brandId:'fte',mode:'skip',rows:[lead]})).status,403);
- const liveStaffCookie=cookie;cookie=adminCookie;await ok('v5/event-access','POST',{userId:staff.id,eventIds:[]});cookie=liveStaffCookie;assert.equal((await req('v5/member-update','POST',patch)).status,404);assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead})).status,404);assert.equal((await ok('bootstrap')).records.contacts.length,0);
+ const liveStaffCookie=cookie;cookie=adminCookie;await ok('v5/event-access','POST',{userId:staff.id,eventIds:[]});cookie=liveStaffCookie;assert.equal((await req('v5/member-update','POST',patch)).status,404);assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead})).status,404);assert.equal((await ok('bootstrap')).records.contacts.length,0);assert.deepEqual((await ok('calendar/meetings')).meetings,[]);assert.equal((await req('calendar/meetings','POST',{...staffMeeting,id:ownMeeting.id})).status,404);
  cookie=adminCookie;await ok('users/manage','POST',{id:staff.id,role:'Member',active:false});cookie=liveStaffCookie;assert.equal((await req('bootstrap')).status,401);cookie=adminCookie;
 
  // Administrator deletion of an unused event is atomic, scoped, and backed up.
