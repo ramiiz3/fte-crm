@@ -261,6 +261,20 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const byProfile=(await ok('bootstrap?edition='+e.id)).records.contacts.filter(r=>r.outreachProfileId===raquib.id);assert.deepEqual(byProfile.map(r=>r.leadId).sort(),['Raquib001','Raquib002','Raquib003']);
  assert.equal((await req('v5/member-update','POST',{kind:'contacts',id:pa.id,brandId:'fte',patch:{outreachProfileId:prachi.id}})).status,400);
  const d=await ok('v5/member-deal','POST',{brandId:'fte',eventId:e.id,patch:{name:'Profile deal',contactId:pa.id,amount:1200,currency:'USD'}});assert.equal(d.outreachProfileName,'Raquib');
+ // Admin creating leads for a selected profile must get the profile prefix, not the admin name.
+ cookie=adminCookie;
+ assert.deepEqual(await ok('contact/sheet','POST',{rows:[{values:{name:'Admin entering Prachi',eventId:e.id,owner:second.id,outreachProfileId:prachi.id}}]},fteScope),{created:1,updated:0});
+ const profileRows=(await ok('bootstrap?edition='+e.id)).records.contacts;
+ const p1=profileRows.find(r=>r.name==='Admin entering Prachi');assert.equal(p1.leadId,'Prachi001');assert.equal(p1.owner,second.id);
+ const legacy=await ok('records/contacts','POST',{name:'Personal attribution correction',eventId:e.id,owner:second.id},fteScope);
+ assert.notEqual(legacy.leadId,'Prachi002');
+ assert.deepEqual(await ok('contact/sheet','POST',{rows:[{id:legacy.id,updated:legacy.updated,values:{outreachProfileId:prachi.id}}]},fteScope),{created:0,updated:1});
+ const corrected=(await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===legacy.id);assert.equal(corrected.leadId,'Prachi002');assert.equal(corrected.owner,second.id);assert.equal(corrected.outreachProfileId,prachi.id);
+ const saved=await ok('records/contacts/'+legacy.id,'PUT',{phone:'456'},fteScope);assert.equal(saved.leadId,'Prachi002');assert.equal(saved.id,legacy.id);
+ const imp=await ok('import/contacts','POST',{mode:'skip',rows:[{name:'Prachi CSV',email:'prachi-import@example.test',eventId:e.id,owner:second.id,outreachProfileId:prachi.id}]},fteScope);assert.equal(imp.created,1);
+ assert.deepEqual((await ok('bootstrap?edition='+e.id)).records.contacts.filter(r=>r.outreachProfileId===prachi.id).map(r=>r.leadId).sort(),['Prachi001','Prachi002','Prachi003']);
+ assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===pa.id).leadId,'Raquib001');
+
  cookie=adminCookie;await ok('v5/outreach-profiles','POST',{action:'save',id:raquib.id,name:'Raquib',owner:second.id});
  await ok('v5/outreach-profiles','POST',{action:'archive',id:shoyeb.id});
  cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;
@@ -272,4 +286,13 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  await stop();await start(config);cookie=adminCookie;assert.ok((await ok('v5/outreach-profiles')).profiles.some(p=>p.id===raquib.id&&p.owner===second.id));assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===pa.id).leadId,'Raquib001');
  await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
+});
+
+ test('Outreach selector filters visible records by stable profile ID and preserves unsaved rows when switching',()=>{
+ const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');
+ const lines=source.split('\n');const pick=prefix=>{const line=lines.find(x=>x.startsWith(prefix));assert.ok(line,prefix);return line;};
+ const context={rows:[{id:'a',owner:'n',outreachProfileId:'p',outreachProfileName:'Old Prachi'},{id:'b',owner:'n',outreachProfileId:'q',outreachProfileName:'Other'},{id:'c',owner:'s',outreachProfileId:'p',outreachProfileName:'Prachi'},{id:'d',owner:'n'}],state:{crm5Development:true,outreachProfiles:[{id:'p',name:'Prachi',owner:'s'},{id:'q',name:'Other',owner:'n'}]},entryOutreach:'',q:'',statusFilter:'',contactFilters:{},chosen:new Set(['b']),pageno:4,sheetSaving:false,dirty:false,clears:0,updates:0,notices:[],isAdmin:()=>true,esc:x=>String(x??''),names:(_,x)=>x};
+ const result=runInNewContext(['const scoped=()=>rows;const R=()=>rows;const sheetDirty=()=>dirty;const resetSheet=()=>{clears++};const updateResults=()=>{updates++};const updatePick=()=>{};const toast=x=>notices.push(x);',pick('const outreachList='),pick('const selectedOutreach='),pick('function matchesOutreach('),pick('function entryOutreachOptions('),pick('function changeEntryOutreach('),pick('function filtered('),`const before=filtered('contacts').map(r=>r.id);changeEntryOutreach('p');const after=filtered('contacts').map(r=>r.id),options=entryOutreachOptions(),selected=selectedOutreach().name,firstPage=pageno,selection=chosen.size;dirty=true;const blocked=changeEntryOutreach('q');const retained=entryOutreach;dirty=false;changeEntryOutreach('__personal');const personal=filtered('contacts').map(r=>r.id);changeEntryOutreach('');JSON.stringify({before,after,options,selected,firstPage,selection,blocked,retained,personal,all:filtered('contacts').map(r=>r.id),clears,updates,notices});`].join('\n'),context);
+ const a=JSON.parse(result);assert.deepEqual(a.before,['a','b','c','d']);assert.deepEqual(a.after,['a','c']);assert.equal(a.selected,'Prachi');assert.match(a.options,/value="p" selected/);assert.equal(a.firstPage,1);assert.equal(a.selection,0);assert.equal(a.blocked,false);assert.equal(a.retained,'p');assert.deepEqual(a.personal,['d']);assert.deepEqual(a.all,a.before);assert.equal(a.clears,3);assert.equal(a.updates,3);assert.match(a.notices[0],/Save or discard/);
+ assert.match(source,/id="entry-outreach"[^>]*>\$\{entryOutreachOptions\(\)\}/);assert.doesNotMatch(source,/filter\('outreachProfileName','All outreach profiles'/);
 });
