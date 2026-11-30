@@ -6,6 +6,7 @@ import {mkdtempSync,rmSync,writeFileSync,readFileSync,readdirSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runInNewContext} from 'node:vm';
+import {DatabaseSync} from 'node:sqlite';
 const origin='https://crm.example.test', token='a'.repeat(64);
 test('Admin sidebar has the same modules in every brand and members keep restricted navigation',()=>{const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');const nav=source.match(/^const nav=.*$/m)[0],allowed=source.match(/^function pageAllowed\(k\).*$/m)[0];const evaluate=(brand,role)=>runInNewContext(nav+';'+allowed+';nav.flatMap(([,items])=>items.map(([k])=>k).filter(pageAllowed))',{brandFilter:brand,state:{crm5Development:true,readOnlyWorkspace:role!=='Admin'},isAdmin:()=>role==='Admin',canFinance:()=>role==='Admin',canManage:()=>role==='Admin'});const primary=Array.from(evaluate('fte','Admin'));assert.equal(primary.length,18);for(const brand of ['growthx','random-brand'])assert.deepEqual(Array.from(evaluate(brand,'Admin')),primary);for(const brand of ['fte','growthx'])assert.deepEqual(Array.from(evaluate(brand,'Member')),['dashboard','events','contacts','deals','tasks','registrations']);});
 test('Production 5 automatically migrates real-format legacy database, accepts existing website token sends only approved brand SMTP recipients (mock), and enforces mandatory staff data boundaries',async()=>{
@@ -118,6 +119,30 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  for(const id of [otherLead.id,privateLead.id])assert.equal((await req('v5/member-update','POST',{...patch,id})).status,404);
  assert.equal((await req('v5/member-update','POST',{...patch,patch:{owner:second.id}})).status,400);
  assert.equal((await req('v5/member-update','POST',{...patch,patch:{email:otherLead.email}})).status,409);
+ // Staff pipeline: scoped write API, no role elevation, no access to other deals.
+ const draft={brandId:'fte',eventId:e.id,patch:{name:'Own sponsorship',contactId:mine.id,amount:3500,currency:'USD',stage:'Proposal',probability:'25',notes:'Follow up'}};
+ assert.equal((await req('v5/member-deal','POST',{...draft,eventId:event.id})).status,404);
+ assert.equal((await req('v5/member-deal','POST',{...draft,patch:{...draft.patch,owner:second.id}})).status,400);
+ assert.equal((await req('v5/member-deal','POST',{...draft,patch:{...draft.patch,contactId:otherLead.id}})).status,404);
+ const ownDeal=await ok('v5/member-deal','POST',draft);assert.equal(ownDeal.owner,staff.id);assert.equal(ownDeal.amount,3500);assert.equal(ownDeal.notes,'Follow up');
+ assert.equal((await ok('v5/member-deal','POST',{id:ownDeal.id,brandId:'fte',eventId:e.id,patch:{stage:'Negotiation',probability:'75'}})).stage,'Negotiation');
+ assert.equal((await req('records/deals/'+ownDeal.id,'DELETE')).status,403);
+ assert.equal((await req('records/deals/'+ownDeal.id,'PUT',{amount:1})).status,403);
+ assert.equal((await ok('bootstrap?edition='+e.id)).records.deals.find(d=>d.id===ownDeal.id).amount,3500);
+ cookie=adminCookie;const assignedDeal=await ok('records/deals','POST',{name:'Assigned deal',eventId:e.id,owner:staff.id,contactId:otherLead.id,amount:1500,currency:'USD'});
+ const privateDeal=await ok('records/deals','POST',{name:'Private deal',eventId:e.id,owner:second.id,contactId:otherLead.id,amount:10000});
+ assert.equal((await req('v5/meeting-access','POST',{userId:staff.id,minutes:999})).status,400);
+ const grant=await ok('v5/meeting-access','POST',{userId:staff.id,minutes:5});assert.equal(grant.expires-grant.now,300000);
+ cookie=staffCookie;assert.equal((await ok('v5/meeting-access')).expires,grant.expires);
+ assert.equal((await req('v5/meeting-access','POST',{userId:staff.id,minutes:30})).status,403);
+ assert.equal((await req('v5/member-deal','POST',{id:privateDeal.id,brandId:'fte',patch:{stage:'Won'}})).status,404);
+ assert.equal((await req('v5/member-deal','POST',{id:assignedDeal.id,brandId:'fte',patch:{contactId:''}})).status,403);
+ const assignedUpdated=await ok('v5/member-deal','POST',{id:assignedDeal.id,brandId:'fte',patch:{notes:'Follow up assigned deal'}});assert.equal(assignedUpdated.contactId,'');assert.equal(assignedUpdated.restrictedContact,true);
+ const staffView=await ok('bootstrap?edition='+e.id);assert.ok(!staffView.records.deals.some(d=>d.id===privateDeal.id));assert.equal(staffView.records.invoices.length,0);assert.equal(staffView.user.role,'Member');
+ for(const endpoint of ['backup','security/status','marketing/contacts-export','v5/email-contacts','commercial/pdf?id=x','users','inbox/list'])assert.equal((await req(endpoint)).status,403);
+ // Backdate an isolated test grant to exercise the real server expiry boundary.
+ const testDb=new DatabaseSync(join(dir,'crm.sqlite'));testDb.prepare('UPDATE v5_meeting_access SET expires=? WHERE user_id=?').run(Date.now()-1000,staff.id);testDb.close();assert.equal((await ok('v5/meeting-access')).expires,0);
+ cookie=adminCookie;await ok('v5/meeting-access','POST',{userId:staff.id,minutes:10});await ok('v5/meeting-access','POST',{userId:staff.id,minutes:0});cookie=staffCookie;assert.equal((await ok('v5/meeting-access')).expires,0);
  const result=await ok('v5/member-import','POST',{brandId:'fte',mode:'fill',rows:[{name:'Imported',email:'imported-staff@example.test',eventId:e.id},{...lead,company:'My company'},{name:'Duplicate private',email:otherLead.email,eventId:e.id},{name:'Wrong event',eventId:event.id},{name:'Forged owner',eventId:e.id,owner:second.id}]});
  assert.deepEqual([result.created,result.updated,result.errors.length],[1,1,3]);
  const own=await ok('bootstrap?edition='+e.id);assert.equal(own.records.contacts.length,2);assert.ok(own.records.contacts.every(x=>x.owner===staff.id));assert.equal(own.records.contacts.find(x=>x.id===mine.id).company,'My company');assert.ok(!JSON.stringify(own).includes(otherLead.email));
