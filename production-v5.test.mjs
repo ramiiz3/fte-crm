@@ -38,6 +38,22 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  await ok('v5/email-import','POST',{brandId:blocked.id,rows:[{email:'import@example.test'}]});
  const event=await ok('records/events','POST',{name:'GXE Dubai',brandId:other.id},{'X-CRM-Brand':other.id});
  const otherScope={'X-CRM-Brand':other.id};
+ // Category administration is brand-scoped and never removes contacts or consent.
+ const catNew=await ok('v5/email-categories','POST',{name:'Prospects',brandId:other.id},otherScope);
+ const catTwo=await ok('v5/email-categories','POST',{name:'Existing',brandId:other.id},otherScope);
+ await ok('v5/email-import','POST',{brandId:other.id,rows:[{email:'category-only@example.test'}],categoryIds:[catNew.id,catTwo.id],eventId:event.id},otherScope);
+ const importedCategoryContact=(await ok('v5/email-contacts?brand='+other.id)).contacts.find(x=>x.email==='category-only@example.test');
+ await ok('v5/email-consent','POST',{brandId:other.id,ids:[importedCategoryContact.id],consent:true,evidence:'Test consent'},otherScope);
+ assert.equal((await req('v5/email-categories','POST',{id:catNew.id,name:'Cross brand'})).status,404);
+ assert.equal((await req('v5/email-categories','POST',{brandId:other.id,id:catNew.id,name:'Existing'},otherScope)).status,409);
+ assert.equal((await ok('v5/email-categories','POST',{brandId:other.id,id:catNew.id,name:'Renamed prospects'},otherScope)).id,catNew.id);
+ assert.equal((await req('v5/email-categories','DELETE',{brandId:other.id,id:catNew.id},otherScope)).status,400);
+ assert.equal((await req('v5/email-categories','DELETE',{id:category.id,confirm:true})).status,409);
+ await ok('v5/email-categories','DELETE',{brandId:other.id,id:catNew.id,confirm:true},otherScope);
+ const afterCategory=await ok('v5/email-contacts?brand='+other.id+'&event='+event.id);
+ assert.ok(!afterCategory.categories.some(x=>x.id===catNew.id));assert.ok(!afterCategory.members.some(x=>x.category_id===catNew.id));assert.ok(afterCategory.members.some(x=>x.category_id===catTwo.id));assert.equal(afterCategory.contacts.find(x=>x.id===importedCategoryContact.id).consent,1);
+ assert.equal((await ok('bootstrap?brand='+other.id)).records.contacts.length,0);
+
  const expense={title:'Venue',category:'Venue',currency:'USD',amount:'100',date:'2026-01-01',status:'Incurred'};
  const fteExpense=await ok('profitability/expense','POST',{...expense,event_id:e.id});
  const gxExpense=await ok('profitability/expense','POST',{...expense,event_id:event.id},otherScope);
@@ -61,6 +77,7 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const staff=await ok('users','POST',{name:'Member',email:'staff@example.test',password:'password-123456',role:'Member'});
  const adminCookie=cookie;cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;assert.ok(cookie);
  assert.equal((await req('v5/brand-management')).status,403);
+ assert.equal((await req('v5/email-categories','POST',{id:category.id,name:'Forged'})).status,403);assert.equal((await req('v5/email-categories','DELETE',{id:category.id,confirm:true})).status,403);
  assert.equal((await req('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true})).status,403);cookie=adminCookie;
  // Mandatory data security: staff can submit their own leads, never export or read other accounts' records.
  const privateLead=b.records.contacts[0];
