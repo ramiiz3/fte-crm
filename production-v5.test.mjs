@@ -159,6 +159,24 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  await ok('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true},{'X-CRM-Brand':empty.id});
  assert.equal((await req('bootstrap?brand='+empty.id)).status,404);
  assert.ok(!(await ok('v5/brands')).brands.some(b=>b.id===empty.id));
- await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await req('bootstrap?brand='+removable.id)).status,404);const after=(await ok('bootstrap?edition='+e.id)).records.contacts;assert.equal(after.length,4);assert.equal(after.find(r=>r.id===mine.id).leadId,mine.leadId);await stop();
+ await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await req('bootstrap?brand='+removable.id)).status,404);const after=(await ok('bootstrap?edition='+e.id)).records.contacts;assert.equal(after.length,4);assert.equal(after.find(r=>r.id===mine.id).leadId,mine.leadId);
+ const sheetCat=await ok('v5/email-categories','POST',{name:'Sheet AI category'});
+ const blankCat=await ok('v5/email-categories','POST',{name:'Temporary sheet category'});
+ const fteScope={'X-CRM-Brand':'fte'};
+ const rows=[{id:null,values:{name:'Manual category lead',email:'sheet-fix@example.test',eventId:e.id,audienceId:sheetCat.id}},{id:null,values:{name:'Unassigned category lead',email:'sheet-blank@example.test',eventId:e.id,audienceId:''}},{id:null,values:{name:'Stale category lead',email:'sheet-stale@example.test',eventId:e.id,audienceId:blankCat.id}}];
+ assert.deepEqual(await ok('contact/sheet','POST',{rows},fteScope),{created:3,updated:0});
+ let records=(await ok('bootstrap?edition='+e.id)).records.contacts;
+ let leadWithCat=records.find(r=>r.email==='sheet-fix@example.test'),stale=records.find(r=>r.email==='sheet-stale@example.test');
+ assert.equal(leadWithCat.audienceId,sheetCat.id);assert.equal(records.find(r=>r.email==='sheet-blank@example.test').audienceId,'');
+ let directory=await ok('v5/email-contacts?event='+e.id);let emailRecord=directory.contacts.find(r=>r.email===leadWithCat.email);
+ assert.equal(emailRecord.consent,0);assert.ok(directory.members.some(r=>r.contact_id===emailRecord.id&&r.category_id===sheetCat.id));
+ assert.equal((await req('contact/sheet','POST',{rows:[{id:leadWithCat.id,updated:leadWithCat.updated,values:{audienceId:catTwo.id}}]},fteScope)).status,400);
+ await ok('v5/email-categories','DELETE',{id:blankCat.id,confirm:true});
+ assert.deepEqual(await ok('contact/sheet','POST',{rows:[{id:stale.id,updated:stale.updated,values:{phone:'123'}},{id:leadWithCat.id,updated:leadWithCat.updated,values:{company:'Updated manually'}}]},fteScope),{created:0,updated:2});
+ records=(await ok('bootstrap?edition='+e.id)).records.contacts;assert.equal(records.find(r=>r.id===stale.id).audienceId,'');assert.equal(records.find(r=>r.id===leadWithCat.id).company,'Updated manually');
+ assert.deepEqual(await ok('contact/delete-bulk','POST',{ids:[leadWithCat.id,b.records.contacts[0].id],confirm:true},fteScope),{deleted:1,skipped:1});
+ assert.ok(!(await ok('bootstrap?edition='+e.id)).records.contacts.some(r=>r.id===leadWithCat.id));
+ assert.ok((await ok('v5/email-contacts?event='+e.id)).contacts.some(r=>r.id===emailRecord.id));
+ await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
