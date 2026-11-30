@@ -3,7 +3,7 @@ const dayMs=86400000;
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}/.test(v)?v.slice(0,10):'';
 const numeric=v=>Number.isFinite(Number(v))?Number(v):0;
 const counts=(rows,key,allowed)=>Object.fromEntries(allowed.map(v=>[v,rows.filter(r=>r[key]===v).length]));
-export function intelligence(records={},eventId='',today=new Date().toISOString().slice(0,10)){
+export function intelligence(records={},eventId='',today=new Date().toISOString().slice(0,10),priorityLimit=30){
  const all=k=>Array.isArray(records[k])?records[k]:[];
  const scope=k=>all(k).filter(x=>!eventId||x.eventId===eventId);
  const linked=new Set(all('contactevents').filter(x=>x.eventId===eventId).map(x=>x.contactId));
@@ -22,7 +22,7 @@ export function intelligence(records={},eventId='',today=new Date().toISOString(
  const upcoming=all('events').filter(e=>(!eventId||e.id===eventId)&&['Planning','Confirmed'].includes(e.status)&&day(e.start)>=today&&day(e.start)<=new Date(Date.parse(today+'T00:00:00Z')+30*dayMs).toISOString().slice(0,10)).sort((a,b)=>a.start.localeCompare(b.start));
  const summary={date:today,scope:eventId?'Selected event':'All events',contacts:contacts.length,activeContacts:active.length,unassigned:active.filter(c=>!c.owner).length,hot:active.filter(c=>c.temperature==='Hot').length,noInteraction:active.filter(c=>!last.has(c.id)).length,priorityContacts:priorities.filter(c=>c.score>=50).length,contactStages:counts(contacts,'status',['New','Contacted','Qualified','Inactive']),openDeals:open.length,lateDeals:lateDeals.length,missingNext:missingNext.length,dealStages:counts(deals,'stage',['New','Contacted','Qualified','Proposal','Negotiation','Won','Lost']),openTasks:pending.length,overdueTasks:overdue.length,dueToday:dueToday.length,upcomingEvents:upcoming.length,currencies:[...currencies.values()].sort((a,b)=>a.currency.localeCompare(b.currency))};
  const recommendations=[];if(overdue.length)recommendations.push(`${overdue.length} overdue task(s): review priorities with owners.`);if(lateDeals.length)recommendations.push(`${lateDeals.length} open deal(s) past expected close: confirm dates or revise forecast.`);if(missingNext.length)recommendations.push(`${missingNext.length} open deal(s) without a next action: define next steps.`);if(summary.unassigned)recommendations.push(`${summary.unassigned} active contact(s) unassigned: allocate ownership.`);if(summary.noInteraction)recommendations.push(`${summary.noInteraction} active contact(s) without a recorded interaction: review before outreach.`);if(upcoming.length)recommendations.push(`${upcoming.length} planned or confirmed event(s) in the next 30 days: check readiness.`);if(!recommendations.length)recommendations.push(contacts.length||deals.length||tasks.length?'No flagged issues under these rules. Review your pipeline regularly.':'Add contacts, tasks and opportunities to unlock live insights.');
- return {summary,priorities:priorities.slice(0,30),recommendations,lateDeals:lateDeals.slice(0,10).map(d=>({id:d.id,name:d.name,closeDate:d.closeDate})),upcoming:upcoming.slice(0,10).map(e=>({id:e.id,name:e.name,start:e.start}))};
+ return {summary,priorities:priorities.slice(0,priorityLimit),recommendations,lateDeals:lateDeals.slice(0,10).map(d=>({id:d.id,name:d.name,closeDate:d.closeDate})),upcoming:upcoming.slice(0,10).map(e=>({id:e.id,name:e.name,start:e.start}))};
 }
 
 // Free deterministic analysis. No provider, network calls, or generative model.

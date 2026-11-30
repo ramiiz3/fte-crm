@@ -77,6 +77,14 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  for(const malicious of [{...lead,owner:second.id},{...lead,consent:'Yes'},{...lead,eventId:event.id},{...lead,eventId:''},{...lead,audienceId:'x'}])assert.ok((await req('v5/member-create','POST',{brandId:'fte',lead:malicious})).status>=400);
  const mine=await ok('v5/member-create','POST',{brandId:'fte',lead});assert.equal(mine.owner,staff.id);assert.equal(mine.consent,'No');
  assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:{...lead,email:otherLead.email}})).status,409);
+ assert.match(mine.leadId,/^Member[0-9]{3,}$/);assert.match(otherLead.leadId,/^Other[0-9]{3,}$/);assert.notEqual(mine.leadId,otherLead.leadId);
+ const sheetBase={id:mine.id,updated:mine.updated,values:{tags:'AI, Sponsor prospect'}};
+ assert.equal((await req('v5/member-sheet','POST',{brandId:'fte',rows:[sheetBase,{id:otherLead.id,updated:otherLead.updated,values:{phone:'forbidden'}}]})).status,404);
+ assert.notEqual((await ok('bootstrap?edition='+e.id)).records.contacts[0].tags,'AI, Sponsor prospect');
+ assert.equal((await req('v5/member-sheet','POST',{brandId:'fte',rows:[{...sheetBase,values:{leadId:'Forged001'}}]})).status,400);
+ assert.equal((await req('v5/member-sheet','POST',{brandId:'fte',rows:[{...sheetBase,updated:'stale'}]})).status,409);
+ assert.deepEqual(await ok('v5/member-sheet','POST',{brandId:'fte',rows:[sheetBase]}),{created:0,updated:1});
+ assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts[0].leadId,mine.leadId);
  const patch={kind:'contacts',brandId:'fte',eventId:e.id,id:mine.id,patch:{phone:'123456',status:'Contacted'}};
  assert.equal((await ok('v5/member-update','POST',patch)).phone,'123456');
  for(const id of [otherLead.id,privateLead.id])assert.equal((await req('v5/member-update','POST',{...patch,id})).status,404);
@@ -97,6 +105,9 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const gxOwn=await ok('v5/member-create','POST',{brandId:other.id,lead:{name:'My GX lead',email:'gx-mine@example.test',eventId:event.id}});
  const gxView=await ok('bootstrap?brand='+other.id+'&edition='+event.id);assert.deepEqual(gxView.records.contacts.map(x=>x.id),[gxOwn.id]);assert.ok(!JSON.stringify(gxView).includes(gxPrivate.email));
  assert.deepEqual(new Set((await ok('bootstrap?brand=fte&edition='+e.id)).records.contacts.map(x=>x.id)),new Set(own.records.contacts.map(x=>x.id)));
+ const newSheet={brandId:other.id,rows:[{id:null,values:{name:'Spreadsheet new',email:'sheet-new@example.test',eventId:event.id}}],pasted:true};
+ assert.deepEqual(await ok('v5/member-sheet','POST',newSheet),{created:1,updated:0});
+ const sheetNew=(await ok('bootstrap?brand='+other.id+'&edition='+event.id)).records.contacts.find(r=>r.email==='sheet-new@example.test');assert.equal(sheetNew.owner,staff.id);assert.equal(sheetNew.consent,'No');assert.match(sheetNew.leadId,/^Member[0-9]{3,}$/);assert.notEqual(sheetNew.leadId,mine.leadId);
  assert.equal((await req('bootstrap?brand='+other.id+'&edition='+e.id)).status,404);
  assert.equal((await req('backup','GET',undefined,otherScope)).status,403);
  assert.equal((await req('marketing/contacts-export','GET',undefined,otherScope)).status,403);
@@ -131,6 +142,6 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  await ok('v5/brand-management','POST',{action:'delete',id:empty.id,confirm:true},{'X-CRM-Brand':empty.id});
  assert.equal((await req('bootstrap?brand='+empty.id)).status,404);
  assert.ok(!(await ok('v5/brands')).brands.some(b=>b.id===empty.id));
- await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await req('bootstrap?brand='+removable.id)).status,404);assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.length,4);await stop();
+ await stop();await start(config);assert.equal((await ok('bootstrap?brand='+other.id)).brandName,'GrowthX Expo Updated');assert.equal((await req('bootstrap?brand='+empty.id)).status,404);assert.equal((await req('bootstrap?brand='+removable.id)).status,404);const after=(await ok('bootstrap?edition='+e.id)).records.contacts;assert.equal(after.length,4);assert.equal(after.find(r=>r.id===mine.id).leadId,mine.leadId);await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });

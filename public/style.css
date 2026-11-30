@@ -154,3 +154,7 @@ body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edi
 @media(max-width:1250px){.topbar:has(#brandfilter) .workspace{display:none}}
 @media(max-width:1000px){.topbar:has(#brandfilter){height:auto;min-height:72px;flex-wrap:wrap;padding-block:10px}}
 @media(max-width:760px){.topbar:has(#brandfilter){gap:7px;padding:8px 12px;min-height:62px}.topbar:has(#brandfilter) :is(#brandfilter,#eventfilter){max-width:42vw}.topbar:has(#brandfilter) .global{display:none}}
+
+/* Lead sheet: stable visible reference and read-only priority score. */
+.contact-sheet .sheet-tools{min-width:180px;width:180px}.contact-sheet th:nth-child(3),.contact-sheet td:nth-child(3){left:218px}.sheet-lead-id{font-size:11px;font-weight:700;white-space:nowrap;color:var(--text);margin-right:4px}.contact-sheet .sheet-auto{padding:8px 10px;color:var(--muted);font-size:12px;text-align:center}.sheet-bar .actions .btn:disabled{opacity:.45;cursor:default}.sheet-scroll{overscroll-behavior:contain}
+@media(max-width:760px){.contact-sheet th:nth-child(3),.contact-sheet td:nth-child(3){left:auto}}
