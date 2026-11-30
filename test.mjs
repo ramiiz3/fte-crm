@@ -80,3 +80,8 @@ test('Lead order keeps same-name owners separate, places unassigned last, and to
  {id:'b1',owner:'b',leadId:'Alex003'},{id:'old',owner:'a',created:'2025-01-01'}, {id:'unassigned',owner:'',leadId:'Other001'}, {id:'former',owner:'former',leadId:'Former001'}];
  assert.deepEqual(orderLeadRows(rows,[{id:'a',name:'Alex'},{id:'b',name:'Alex'}]).map(x=>x.id),['a1','a2','old','b2','b1','former','unassigned']);
 });
+
+test('Outreach lead ordering keeps each profile together even after a rename and sorts numeric IDs',()=>{
+ const rows=[{id:'1',owner:'a',outreachProfileId:'p',outreachProfileName:'Raquib',leadId:'Raquib010'},{id:'2',owner:'a',outreachProfileId:'q',outreachProfileName:'Shoyeb',leadId:'Shoyeb001'},{id:'3',owner:'a',outreachProfileId:'p',outreachProfileName:'Raquib renamed',leadId:'Raquib002'},{id:'4',owner:'a',leadId:'Member001'},{id:'5',owner:'b',outreachProfileId:'p',outreachProfileName:'Raquib',leadId:'Raquib003'}];
+ assert.deepEqual(orderLeadRows(rows,[{id:'a',name:'Member'},{id:'b',name:'Other'}],'a').map(r=>r.id),['4','3','1','2','5']);
+});

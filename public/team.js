@@ -9,6 +9,7 @@ export function employeeStats(records,owner,month,eventId='',today=new Date().to
 export function orderLeadRows(rows,users=[],currentUserId=''){
  const collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
  const people=new Map(users.map(u=>[String(u.id),String(u.name||'')]));
+ const profileNames=new Map();for(const r of rows)if(r.outreachProfileId){const id=String(r.outreachProfileId),name=String(r.outreachProfileName||'');if(!profileNames.has(id)||collator.compare(name,profileNames.get(id))<0)profileNames.set(id,name);}
  const owner=r=>String(r.owner||'');
  const rank=id=>!id?3:id===currentUserId?0:people.has(id)?1:2;
  const text=(a,b)=>collator.compare(String(a||''),String(b||''));
@@ -16,6 +17,7 @@ export function orderLeadRows(rows,users=[],currentUserId=''){
  return [...rows].sort((a,b)=>{
   const x=owner(a),y=owner(b);
   if(x!==y)return rank(x)-rank(y)||text(people.get(x),people.get(y))||exact(x,y);
+  const ap=String(a.outreachProfileId||''),bp=String(b.outreachProfileId||'');const profileOrder=Number(!!ap)-Number(!!bp)||text(profileNames.get(ap),profileNames.get(bp))||exact(ap,bp);if(profileOrder)return profileOrder;
   const ai=String(a.leadId||''),bi=String(b.leadId||'');
   return Number(!ai)-Number(!bi)||text(ai,bi)||text(a.created,b.created)||exact(String(a.id||''),String(b.id||''));
  });

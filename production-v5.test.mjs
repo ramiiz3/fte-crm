@@ -244,6 +244,32 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  assert.deepEqual(await ok('contact/delete-bulk','POST',{ids:[leadWithCat.id,b.records.contacts[0].id],confirm:true},fteScope),{deleted:1,skipped:1});
  assert.ok(!(await ok('bootstrap?edition='+e.id)).records.contacts.some(r=>r.id===leadWithCat.id));
  assert.ok((await ok('v5/email-contacts?event='+e.id)).contacts.some(r=>r.id===emailRecord.id));
+ // Outreach profile permissions, durable attribution, sequential IDs, and linked deals.
+ await ok('v5/event-access','POST',{userId:staff.id,eventIds:[e.id]});
+ const raquib=await ok('v5/outreach-profiles','POST',{action:'save',name:'Raquib',owner:staff.id});
+ const shoyeb=await ok('v5/outreach-profiles','POST',{action:'save',name:'Shoyeb',owner:staff.id});
+ const prachi=await ok('v5/outreach-profiles','POST',{action:'save',name:'Prachi',owner:second.id});
+ assert.equal((await req('v5/outreach-profiles','POST',{action:'save',name:'raquib',owner:second.id})).status,409);
+ cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;
+ const opView=await ok('bootstrap?edition='+e.id);assert.deepEqual(opView.outreachProfiles.map(p=>p.name),['Raquib','Shoyeb']);
+ assert.equal((await req('v5/outreach-profiles')).status,403);
+ const profileLead={name:'Profile attribution',eventId:e.id,outreachProfileId:raquib.id};
+ assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:{...profileLead,outreachProfileId:prachi.id}})).status,400);
+ const pa=await ok('v5/member-create','POST',{brandId:'fte',lead:profileLead});assert.equal(pa.owner,staff.id);assert.equal(pa.leadId,'Raquib001');assert.equal(pa.outreachProfileName,'Raquib');
+ assert.deepEqual(await ok('v5/member-sheet','POST',{brandId:'fte',rows:[{values:{...profileLead,name:'Spreadsheet profile'}}]}),{created:1,updated:0});
+ const bulk=await ok('v5/member-import','POST',{brandId:'fte',mode:'skip',rows:[{...profileLead,name:'Bulk profile',email:'outreach-import@example.test'},{...profileLead,name:'Foreign profile',outreachProfileId:prachi.id}]});assert.equal(bulk.created,1);assert.equal(bulk.errors.length,1);
+ const byProfile=(await ok('bootstrap?edition='+e.id)).records.contacts.filter(r=>r.outreachProfileId===raquib.id);assert.deepEqual(byProfile.map(r=>r.leadId).sort(),['Raquib001','Raquib002','Raquib003']);
+ assert.equal((await req('v5/member-update','POST',{kind:'contacts',id:pa.id,brandId:'fte',patch:{outreachProfileId:prachi.id}})).status,400);
+ const d=await ok('v5/member-deal','POST',{brandId:'fte',eventId:e.id,patch:{name:'Profile deal',contactId:pa.id,amount:1200,currency:'USD'}});assert.equal(d.outreachProfileName,'Raquib');
+ cookie=adminCookie;await ok('v5/outreach-profiles','POST',{action:'save',id:raquib.id,name:'Raquib',owner:second.id});
+ await ok('v5/outreach-profiles','POST',{action:'archive',id:shoyeb.id});
+ cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;
+ const afterMove=await ok('bootstrap?edition='+e.id);assert.deepEqual(afterMove.outreachProfiles,[]);assert.equal(afterMove.records.contacts.find(r=>r.id===pa.id).owner,staff.id);assert.equal(afterMove.records.contacts.find(r=>r.id===pa.id).leadId,'Raquib001');
+ assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:profileLead})).status,400);
+ assert.equal((await req('v5/member-create','POST',{brandId:'fte',lead:{...profileLead,outreachProfileId:shoyeb.id}})).status,400);
+ assert.equal((await ok('v5/member-update','POST',{kind:'contacts',id:pa.id,brandId:'fte',patch:{phone:'123'}})).leadId,'Raquib001');
+ assert.equal((await req('backup')).status,403);
+ await stop();await start(config);cookie=adminCookie;assert.ok((await ok('v5/outreach-profiles')).profiles.some(p=>p.id===raquib.id&&p.owner===second.id));assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===pa.id).leadId,'Raquib001');
  await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
