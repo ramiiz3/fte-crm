@@ -83,11 +83,22 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  const privateLead=b.records.contacts[0];
  await ok('v5/event-access','POST',{userId:staff.id,eventIds:[e.id]});
  const second=await ok('users','POST',{name:'Other staff',email:'other-staff@example.test',password:'password-123456',role:'Member'});
+ // Assign the whole working team to an event at once, without changing grants in other editions.
+ await ok('v5/event-access','POST',{userId:second.id,eventIds:[event.id]});
+ assert.equal((await req('v5/event-team','POST',{eventId:event.id,userIds:[staff.id]})).status,404);
+ assert.equal((await req('v5/event-team','POST',{eventId:e.id,userIds:[staff.id,'bad-id']})).status,400);
+ assert.deepEqual(await ok('v5/event-team','POST',{eventId:e.id,userIds:[staff.id,second.id]}),{assigned:2});
+ let teamGrants=(await ok('v5/event-access')).grants;
+ assert.ok(teamGrants.some(x=>x.user_id===second.id&&x.event_id===event.id));
+ assert.deepEqual(await ok('v5/event-team','POST',{eventId:e.id,userIds:[staff.id]}),{assigned:1});
+ teamGrants=(await ok('v5/event-access')).grants;assert.ok(!teamGrants.some(x=>x.user_id===second.id&&x.event_id===e.id));assert.ok(teamGrants.some(x=>x.user_id===second.id&&x.event_id===event.id));
+ await ok('v5/event-team','POST',{eventId:e.id,userIds:[staff.id,second.id]});
  await ok('v5/event-access','POST',{userId:second.id,eventIds:[e.id]});
  const otherLead=await ok('records/contacts','POST',{name:'Other employee lead',email:'private@example.test',eventId:e.id,owner:second.id});
  const ceo=await ok('users','POST',{name:'CEO',email:'ceo@example.test',password:'password-123456',role:'CEO'});
  await ok('v5/event-access','POST',{userId:ceo.id,eventIds:[e.id]});
  cookie=(await req('login','POST',{email:staff.email,password:'password-123456'})).cookie;const staffCookie=cookie;
+ assert.equal((await req('v5/event-team','POST',{eventId:e.id,userIds:[staff.id]})).status,403);assert.deepEqual((await ok('bootstrap')).records.events.map(x=>x.id),[e.id]);
  const init=await ok('bootstrap?edition='+e.id);assert.equal(init.records.contacts.length,0);assert.equal(init.users.length,1);assert.equal(init.audience.categories.length,0);
  assert.equal((await req('bootstrap?brand='+other.id)).status,404);
  const lead={name:'My new lead',email:'mine@example.test',eventId:e.id,category:'Sponsor'};

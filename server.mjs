@@ -398,6 +398,18 @@ if(editionDev&&path==='/api/v5/brand-management'){
   }));
  }
 }
+// Edit the membership of one edition without modifying any other edition's grants.
+if(editionDev&&path==='/api/v5/event-team'&&m==='POST'){
+ admin(u);const b=await body(req),brand=v5Brand(u,req.headers['x-crm-brand']||DEFAULT_BRAND).id;
+ if(typeof b.eventId!=='string'||!b.eventId||brandOfEvent(b.eventId)!==brand||!get('events',b.eventId))fail(404,'Event not found in selected brand');
+ const members=users().filter(x=>x.role==='Member'&&x.active&&!x.removed),eligible=new Set(members.map(x=>x.id));
+ if(!Array.isArray(b.userIds)||b.userIds.length>1000||b.userIds.some(id=>typeof id!=='string'||!eligible.has(id)))fail(400,'Select active team members');
+ const chosen=new Set(b.userIds);return send(res,atomic(()=>{
+  const add=db.prepare('INSERT OR IGNORE INTO v5_event_access VALUES(?,?)'),remove=db.prepare('DELETE FROM v5_event_access WHERE user_id=? AND event_id=?');
+  for(const member of members){if(chosen.has(member.id))add.run(member.id,b.eventId);else remove.run(member.id,b.eventId);}
+  log(u.name,'Updated event team',get('events',b.eventId).name+' · '+chosen.size+' active team members');return {assigned:chosen.size};
+ }));
+}
 if(editionDev&&path==='/api/v5/event-access'){admin(u);if(m==='GET')return send(res,{grants:db.prepare('SELECT user_id,event_id FROM v5_event_access').all(),events:db.prepare('SELECT e.id,e.name,e.brand_id,b.name AS brand_name FROM v5_events e JOIN v5_brands b ON b.id=e.brand_id ORDER BY b.name,e.name').all()});if(m==='POST'){const b=await body(req),target=db.prepare('SELECT * FROM users WHERE id=?').get(b.userId);if(!target||!active(target)||target.role==='Admin'||!Array.isArray(b.eventIds)||b.eventIds.length>1000||b.eventIds.some(id=>typeof id!=='string'||!brandOfEvent(id)||!id))fail(400,'Invalid employee or event selection');return send(res,atomic(()=>{db.prepare('DELETE FROM v5_event_access WHERE user_id=?').run(target.id);for(const id of new Set(b.eventIds))db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run(target.id,id);return {ok:true};}));}}
 enforceRoute(u,path,m);
 if(hostedV5&&path.startsWith('/api/marketing/')&&!['/api/marketing/audience','/api/marketing/send-test','/api/marketing/schedule','/api/marketing/cancel','/api/marketing/batches','/api/marketing/report','/api/marketing/status'].includes(path))fail(409,'Use the brand email directory and SMTP campaign tools in CRM 5');
