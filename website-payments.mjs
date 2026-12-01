@@ -1,5 +1,5 @@
 // Only authenticated registration sources may reconcile their own Gateway Pro receipts.
-export function installWebsitePayments(db,{get,list,save,atomic,log,now,today,fail,commercial}){
+export function installWebsitePayments(db,{get,list,save,atomic,log,now,today,fail,commercial,onPaid=()=>{}}){
  db.exec(`CREATE TABLE IF NOT EXISTS website_payment_receipts(source_id TEXT NOT NULL,external_id TEXT NOT NULL,gateway TEXT NOT NULL,transaction_id TEXT NOT NULL,amount INTEGER NOT NULL,currency TEXT NOT NULL,paid_date TEXT NOT NULL,registration_id TEXT NOT NULL,invoice_id TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(source_id,external_id),UNIQUE(gateway,transaction_id));`);
  const txt=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v)&&v===v.trim();
  function accept(s,b){
@@ -24,6 +24,7 @@ export function installWebsitePayments(db,{get,list,save,atomic,log,now,today,fa
    }
    if(reg.status==='Pending')save('registrations',{status:'Confirmed'},actor,reg.id,false);
    db.prepare('INSERT INTO website_payment_receipts VALUES(?,?,?,?,?,?,?,?,?,?)').run(s.id,b.submissionId,b.gateway,b.transactionId,b.amountMinor,b.currency,b.paidDate,reg.id,invoiceId,now());
+   if(!promo)onPaid(contact,s);
    log(actor,promo?'Confirmed fully discounted registration':'Website payment reconciled',b.reference);
    return {paymentSynced:true,duplicate:false};
   });

@@ -158,3 +158,5 @@ body:is([data-edition-theme="riyadh"],[data-edition-theme="bengaluru"],[data-edi
 /* Lead sheet: stable visible reference and read-only priority score. */
 .contact-sheet .sheet-tools{min-width:180px;width:180px}.contact-sheet th:nth-child(3),.contact-sheet td:nth-child(3){left:218px}.sheet-lead-id{font-size:11px;font-weight:700;white-space:nowrap;color:var(--text);margin-right:4px}.contact-sheet .sheet-auto{padding:8px 10px;color:var(--muted);font-size:12px;text-align:center}.sheet-bar .actions .btn:disabled{opacity:.45;cursor:default}.sheet-scroll{overscroll-behavior:contain}
 @media(max-width:760px){.contact-sheet th:nth-child(3),.contact-sheet td:nth-child(3){left:auto}}
+
+#live-crm-notice{position:fixed;z-index:1000;top:18px;right:18px;width:min(360px,calc(100vw - 36px));display:flex;gap:12px;align-items:center;text-align:left;cursor:pointer;padding:15px;color:var(--text);background:var(--panel);box-shadow:0 12px 36px #0005;border:1px solid var(--cyan);border-radius:14px}#live-crm-notice strong,#live-crm-notice small{display:block;overflow-wrap:anywhere}#live-crm-notice small{margin-top:4px;opacity:.8}

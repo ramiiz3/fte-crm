@@ -123,5 +123,7 @@
   "migration-links-v5.test.mjs",
   "release-preflight-v5.mjs",
   "production-migration-v5.mjs",
-  "production-v5.test.mjs"
+  "production-v5.test.mjs",
+  "push-notifications.mjs",
+  "push-notifications.test.mjs"
 ]
