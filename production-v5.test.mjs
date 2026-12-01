@@ -284,6 +284,15 @@ test('Production 5 automatically migrates real-format legacy database, accepts e
  assert.equal((await ok('v5/member-update','POST',{kind:'contacts',id:pa.id,brandId:'fte',patch:{phone:'123'}})).leadId,'Raquib001');
  assert.equal((await req('backup')).status,403);
  await stop();await start(config);cookie=adminCookie;assert.ok((await ok('v5/outreach-profiles')).profiles.some(p=>p.id===raquib.id&&p.owner===second.id));assert.equal((await ok('bootstrap?edition='+e.id)).records.contacts.find(r=>r.id===pa.id).leadId,'Raquib001');
+ // Automatic acknowledgement: save campaign content once, submit a new lead and wait for the hosted worker without calling system/tick or a campaign approval endpoint.
+ await ok('acknowledgements','POST',{source:source.id,template:'campaign:'+c.id,action:'save-active'});
+ assert.equal((await ok('acknowledgements')).rules.find(r=>r.source===source.id).state,'Active');
+ const newSubmission={submissionId:'night-lead',name:'Night visitor',email:'night@example.test',acknowledgementRequested:true,submittedAt:new Date().toISOString()};
+ await ok('capture/submit','POST',newSubmission,{Authorization:'Bearer '+source.token});
+ await ok('capture/submit','POST',newSubmission,{Authorization:'Bearer '+source.token});
+ const deadline=Date.now()+15000;while(Date.now()<deadline&&!readFileSync(calls,'utf8').includes('night@example.test'))await new Promise(r=>setTimeout(r,200));
+ const nightMessages=readFileSync(calls,'utf8').trim().split('\n').map(JSON.parse).filter(m=>m.to.address==='night@example.test');assert.equal(nightMessages.length,1);assert.equal(nightMessages[0].sender,'fte@example.test');assert.equal(nightMessages[0].subject,'Hello');
+ assert.equal((await ok('acknowledgements')).jobs.find(j=>j.email==='night@example.test').state,'Submitted');
  await stop();
  }finally{await stop();rmSync(dir,{recursive:true,force:true});}
 });
