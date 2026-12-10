@@ -132,5 +132,7 @@
   "workspace-reset.mjs",
   "workspace-reset.test.mjs",
   "workspace-v5.mjs",
-  "workspace-v5.test.mjs"
+  "workspace-v5.test.mjs",
+  "public/riyadh-badge-header.svg",
+  "riyadh-badge-design.test.mjs"
 ]
