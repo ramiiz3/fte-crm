@@ -8,49 +8,60 @@ const e=app.indexOf('async function badgeAction(',s);
 assert.ok(s>=0&&e>s,'Badge print renderer exists');
 const r=app.slice(s,e);
 
-test('Riyadh badge follows the supplied reference and keeps attendee data dynamic',()=>{
+test('Riyadh badge uses the supplied skyline artwork and dynamic attendee identity',()=>{
   for(const value of [
-    'riyadh-badge','FUTURETECH<br>EXPO','RIYADH',
-    'Where Enterprise Technology Meets the Future of Saudi Arabia',
-    'a.name','a.company','a.category','riyadhDateLabel(e.start)',
-    'Hilton Riyadh','futuretechexpo.org','/riyadh-badge-header.svg'
+    '/riyadh-badge-header.webp','a.name','a.company','a.category',
+    'riyadhDateLabel(e.start)','Hilton Riyadh','futuretechexpo.org',
+    'badge-divider','badge-category','badge-meta','badge-qr-frame'
   ]) assert.ok(r.includes(value),value);
+  assert.ok(r.includes("(a.company?'<p>'+esc(a.company)+'</p>':'')"));
 });
 
-test('Riyadh header and curved footer artwork render above their backgrounds',()=>{
-  assert.ok(r.includes('.badge-hero-image{position:absolute;z-index:0;'));
-  assert.ok(r.includes('.badge-header-shade{position:absolute;z-index:1;'));
-  assert.ok(r.includes('.badge-heading{position:relative;z-index:2;'));
-  assert.ok(r.includes('.badge-footer:before{content:"";position:absolute;z-index:0;'));
-  assert.ok(r.includes('.badge-footer:after{content:"";position:absolute;z-index:1;'));
-  assert.ok(r.includes('.badge-footer span{position:relative;z-index:2;'));
+test('Riyadh badge uses the original 2:3 reference proportions',()=>{
+  assert.ok(r.includes('width:90.67mm;height:136mm'));
+  assert.ok(r.includes('height:48.2mm'));
+  assert.ok(r.includes('grid-template-columns:90.67mm 90.67mm'));
+  assert.equal(90.67/136,0.6666911764705882);
 });
 
-test('Riyadh badge preserves its 95 x 136 mm dimensions and measured vertical sections',()=>{
-  assert.ok(r.includes('flex:0 0 46mm;height:46mm'));
-  assert.ok(r.includes('flex:0 0 73mm;width:100%;height:73mm'));
-  assert.ok(r.includes('flex:0 0 15.4mm;height:15.4mm'));
-  assert.equal(1.6+46+73+15.4,136);
+test('attendee name and company have the large reference hierarchy',()=>{
+  assert.ok(r.includes('font-size:31pt'));
+  assert.ok(r.includes('font-size:16.5pt'));
+  assert.ok(r.includes('flex:0 0 22.5mm'));
 });
 
-test('Riyadh QR remains a full square inside the card with a white quiet zone',()=>{
-  assert.ok(r.includes('flex:1 1 33mm;min-height:33mm'));
-  assert.ok(r.includes('width:29mm;height:29mm;flex:none;padding:.9mm'));
+test('category is a full-width emerald band with reference scale',()=>{
+  assert.ok(r.includes('flex:0 0 12.5mm;width:100%'));
+  assert.ok(r.includes('font-size:20pt'));
+  assert.ok(r.includes('border-radius:3.8mm'));
+});
+
+test('date and venue row uses full-size icons and dividers without tiny labels',()=>{
+  assert.ok(r.includes('badge-meta-sep'));
+  assert.ok(r.includes('grid-template-columns:5.2mm .28mm minmax(0,1.18fr)'));
+  assert.ok(r.includes('font-size:10.8pt'));
+  assert.ok(!r.includes('<small>DATE</small>'));
+  assert.ok(!r.includes('<small>VENUE</small>'));
+});
+
+test('QR is centred at the reference scale and is not cropped',()=>{
+  assert.ok(r.includes('width:19.5mm;height:19.5mm'));
   assert.ok(r.includes('object-fit:contain'));
 });
 
-test('date and venue remain readable with calendar and location icons',()=>{
-  assert.ok(r.includes('class="meta-icon"'));
-  assert.ok(r.includes('riyadhDateLabel(e.start)'));
-  assert.ok(r.includes("month:'long'"));
-  assert.ok(r.includes('venue-item'));
+test('footer has layered curved emerald waves and centered website branding',()=>{
+  assert.ok(r.includes('badge-footer-wave'));
+  assert.ok(r.includes('M0 10 C155 105 300 145 475 150'));
+  assert.ok(r.includes('footer-content'));
+  assert.ok(r.includes('futuretechexpo.org'));
 });
 
-test('A4 sheets centre partial batches and fit four badges',()=>{
+test('A4 print sheets fit four 2:3 badges and centre partial batches',()=>{
   for(const value of [
+    'grid-template-columns:90.67mm 90.67mm',
+    'grid-auto-rows:136mm','width:196mm!important;height:283mm!important',
     'justify-content:center!important','align-content:center!important',
-    'width:196mm!important;height:283mm!important',
-    'width:95mm;height:136mm','for(let i=0;i<cardHtml.length;i+=4)'
+    'for(let i=0;i<cardHtml.length;i+=4)'
   ]) assert.ok(r.includes(value),value);
 });
 
