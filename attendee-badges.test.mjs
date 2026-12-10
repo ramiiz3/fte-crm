@@ -29,7 +29,7 @@ function harness(){
  const save=(kind,input,actor,id)=>{const old=get(kind,id),data={...old,...input};db.prepare('UPDATE records SET data=?,updated=? WHERE id=?').run(JSON.stringify(data),now(),id);return get(kind,id);};
  const atomic=fn=>{db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}};
  const logs=[];
- const service=installAttendeeBadges(db,{get,list,recordsFor,manager,memberPermission,save,atomic,log:(...x)=>logs.push(x),now,qr:{toDataURL:async text=>'data:image/png;base64,'+Buffer.from(text).toString('base64')},brandAllowed:(eventId,brand)=>!brand||get('events',eventId)?.brandId===brand});
+ const service=installAttendeeBadges(db,{get,list,recordsFor,manager,memberPermission,save,atomic,log:(...x)=>logs.push(x),now,qr:{toDataURL:async text=>'data:image/png;base64,'+Buffer.from(text).toString('base64')},brandAllowed:(eventId,brand)=>!brand||get('events',eventId)?.brandId===brand,brandName:id=>id==='gxe'?'GrowthX Expo':'FutureTech Expo'});
  return {db,service,get,list,logs,registration,save};
 }
 const admin={id:'admin-1',name:'Admin',role:'Admin'};
@@ -106,6 +106,35 @@ test('brand mismatch fails closed for listing, generation, QR and check-in',asyn
   await assert.rejects(h.service.qrImage(admin,batch.badges[0].id,'gxe','https://crm.example.com'),e=>e.status===404);
   assert.throws(()=>h.service.scan(admin,'FTEBADGE:'+batch.badges[0].id,'gxe'),e=>e.status===404);
  }finally{h.db.close();}
+});
+
+
+test('public attendee verification is read-only, edition scoped and exposes no contact details',()=>{
+ const h=harness();try{
+  const issued=h.service.issue(admin,{eventId:'event-1',registrationIds:['reg-confirmed']},'fte').badges[0];
+  const pass=h.service.publicLookup(issued.id,'fte','event-1');
+  assert.equal(pass.state,'valid');assert.equal(pass.attendee.name,'Confirmed attendee');
+  assert.deepEqual(Object.keys(pass.attendee).sort(),['category','name']);
+  assert.equal(pass.event.theme,'riyadh');assert.equal(pass.event.logo,'/fte-riyadh.png');
+  assert.doesNotMatch(JSON.stringify(pass),/email|phone|company|contactId|registrationId|owner/i);
+  assert.equal(h.get('registrations','reg-confirmed').status,'Confirmed');
+  assert.throws(()=>h.service.publicLookup(issued.id,'gxe','event-1'),e=>e.status===404);
+  assert.throws(()=>h.service.publicLookup(issued.id,'fte','event-2'),e=>e.status===404);
+  const gxe=h.service.issue(admin,{eventId:'event-2',registrationIds:['reg-other-event']},'gxe').badges[0];
+  assert.equal(h.service.publicLookup(gxe.id,'gxe','event-2').event.theme,'growthx');
+  h.service.scan(admin,'FTEBADGE:'+issued.id,'fte');
+  assert.equal(h.service.publicLookup(issued.id,'fte','event-1').state,'checked-in');
+ }finally{h.db.close();}
+});
+
+test('public pass page calls verification without CRM cookies and never redirects attendees to login',async()=>{
+ const fs=await import('node:fs');
+ const js=fs.readFileSync('public/check-in.js','utf8'),html=fs.readFileSync('public/check-in.html','utf8'),server=fs.readFileSync('server.mjs','utf8');
+ assert.ok(js.includes('/api/attendee-badges/public'));assert.ok(js.includes("credentials:'omit'"));
+ assert.ok(!js.includes('location.replace'));assert.ok(!js.includes('/api/login'));assert.match(html,/No CRM sign-in is required/);
+ const route=server.indexOf("path==='/api/attendee-badges/public'");
+ const auth=server.indexOf("const u=session(req);if(!u)fail(401,'Sign in required');");
+ assert.ok(route>=0&&auth>route);
 });
 
 test('backup export includes badge batches and check-in audit fields',()=>{
