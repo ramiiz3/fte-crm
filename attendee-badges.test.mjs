@@ -65,6 +65,37 @@ test('QR payload is an opaque check-in URL and contains no attendee personal dat
  }finally{h.db.close();}
 });
 
+
+test('contact QR encodes a vCard with attendee details that phone scanners can save',async()=>{
+ const h=harness();try{
+  h.save('registrations',{phone:'+971501234567'},'Admin','reg-confirmed');
+  h.save('contacts',{title:'Founder',website:'https://ramshaglobal.com'},'Admin','contact-1');
+  const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
+  const image=await h.service.contactQrImage(admin,batch.badges[0].id,'fte');
+  const payload=Buffer.from(image.dataUrl.split(',')[1],'base64').toString();
+  assert.equal(image.format,'vCard 3.0');
+  assert.match(payload,/^BEGIN:VCARD\\r\\nVERSION:3\\.0/);
+  assert.match(payload,/FN:Confirmed attendee/);
+  assert.match(payload,/ORG:Example Co/);
+  assert.match(payload,/TITLE:Founder/);
+  assert.match(payload,/TEL;TYPE=CELL,VOICE:\\+971501234567/);
+  assert.match(payload,/EMAIL;TYPE=INTERNET:reg-confirmed@example\\.com/);
+  assert.match(payload,/URL:https:\\/\\/ramshaglobal\\.com/);
+  assert.match(payload,/END:VCARD\\r\\n$/);
+  assert.doesNotMatch(payload,/check-in\\?badge=/);
+ }finally{h.db.close();}
+});
+
+test('contact QR follows the same permissions, status and revocation rules as issued badges',async()=>{
+ const h=harness();try{
+  await assert.rejects(h.service.contactQrImage(member,'00000000-0000-4000-8000-000000000000','fte'),e=>e.status===403);
+  const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
+  await assert.rejects(h.service.contactQrImage(admin,batch.badges[0].id,'wrong-brand'),e=>e.status===404);
+  h.service.revoke(admin,batch.badges[0].id,'fte');
+  await assert.rejects(h.service.contactQrImage(admin,batch.badges[0].id,'fte'),e=>e.status===410);
+ }finally{h.db.close();}
+});
+
 test('successful check-in changes registration once and duplicate scans are idempotent',()=>{
  const h=harness();try{
   const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte'),code='FTEBADGE:'+batch.badges[0].id;
