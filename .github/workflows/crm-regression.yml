@@ -14,5 +14,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: node --check server.mjs && node --check attendee-badges.mjs && node --check attendee-badges.test.mjs && node --check public/app.js && node --check public/check-in.js
+      - run: node --check server.mjs && node --check attendee-badges.mjs && node --check attendee-badges.test.mjs && node --check riyadh-badge-design.test.mjs && node --check public/app.js && node --check public/check-in.js
       - run: npm test
