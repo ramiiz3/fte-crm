@@ -71,7 +71,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   const confirmed=rows.filter(r=>r.status==='Confirmed').length;
   const checkedIn=rows.filter(r=>r.status==='Checked in'||r.badge?.status==='Checked in').length;
   const issued=rows.filter(r=>r.badge?.status==='Issued').length;
-  const eligible=rows.filter(r=>r.status==='Confirmed'&&!r.badge?.status?.match(/^(Issued|Checked in)$/)).length;
+  const eligible=rows.filter(r=>['Confirmed','Checked in'].includes(r.status)&&!r.badge?.status?.match(/^(Issued|Checked in)$/)).length;
   return {event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',start:event.start||'',end:event.end||''},registrations:rows,batches,summary:{total:rows.length,confirmed,checkedIn,issued,eligible}};
  }
 
