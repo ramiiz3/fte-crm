@@ -360,6 +360,7 @@ if(path.startsWith('/api/attendee-badges')){
  if(path==='/api/attendee-badges'&&m==='GET')return send(res,attendeeBadges.overview(u,url.searchParams.get('eventId'),brandId));
  if(path==='/api/attendee-badges/batch'&&m==='POST')return send(res,attendeeBadges.issue(u,await body(req,100000),brandId),201);
  if(path==='/api/attendee-badges/qr'&&m==='GET')return send(res,await attendeeBadges.qrImage(u,url.searchParams.get('id'),brandId,origin));
+ if(path==='/api/attendee-badges/contact-qr'&&m==='GET')return send(res,await attendeeBadges.contactQrImage(u,url.searchParams.get('id'),brandId));
  if(path==='/api/attendee-badges/lookup'&&m==='GET')return send(res,attendeeBadges.lookup(u,url.searchParams.get('badge'),brandId));
  if(path==='/api/attendee-badges/scan'&&m==='POST'){const b=await body(req,4096);return send(res,attendeeBadges.scan(u,b.code,brandId));}
  if(path==='/api/attendee-badges/revoke'&&m==='POST'){const b=await body(req,4096);return send(res,attendeeBadges.revoke(u,b.id,brandId));}
