@@ -121,12 +121,12 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   const email=registration.email||profile.email||'';
   const phone=registration.phone||profile.phone||'';
   const company=registration.company||profile.company||'';
-  const title=registration.title||profile.title||registration.category||'';
+  const title=registration.title||profile.title||profile.jobTitle||'';
   const website=profile.website||profile.linkedin||registration.website||'';
   const category=registration.category||'Delegate';
   const lines=[
    'BEGIN:VCARD','VERSION:3.0','PRODID:-//FutureTech Expo//Attendee Contact QR//EN',
-   'FN:'+vcardEscape(name),'N:'+vcardEscape(name)+';;;;',
+   'FN:'+vcardEscape(name),'N:;'+vcardEscape(name)+';;;',
    ...(company?['ORG:'+vcardEscape(company)]:[]),
    ...(title?['TITLE:'+vcardEscape(title)]:[]),
    ...(phone?['TEL;TYPE=CELL,VOICE:'+vcardEscape(phone)]:[]),
@@ -136,7 +136,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
    'END:VCARD'
   ];
   const payload=lines.map(foldVcardLine).join('\r\n')+'\r\n';
-  if(Buffer.byteLength(payload,'utf8')>2800)fail(400,'The attendee contact details are too long for a reliable QR code. Shorten the contact fields and retry.');
+  if(Buffer.byteLength(payload,'utf8')>2200)fail(400,'The attendee contact details are too long for a reliable QR code. Shorten the contact fields and retry.');
   const dataUrl=await qr.toDataURL(payload,{errorCorrectionLevel:'M',margin:4,width:600});
   return {id:badge.id,format:'vCard 3.0',dataUrl,attendee:attendeeView(registration),status:badge.status};
  }
