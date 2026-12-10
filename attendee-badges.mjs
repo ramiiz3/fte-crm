@@ -5,7 +5,7 @@ const CATEGORIES=new Set(['Delegate','Speaker','Exhibitor','VIP','Media','Other'
 const fail=(status,message)=>{const e=new Error(message);e.status=status;throw e;};
 const text=(value,max=200)=>typeof value==='string'&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value);
 
-export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPermission,save,atomic,log,now,qr,brandAllowed=()=>true}){
+export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPermission,save,atomic,log,now,qr,brandAllowed=()=>true,brandName=()=>''}){
  if(!db||typeof qr?.toDataURL!=='function')throw new TypeError('QR code generator is required');
  db.exec(`
  CREATE TABLE IF NOT EXISTS attendee_badge_batches(
@@ -105,7 +105,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   let origin;try{const u=new URL(baseUrl);if(!['https:','http:'].includes(u.protocol))throw Error();origin=u.origin;}catch{fail(400,'Invalid CRM address');}
   const url=new URL('/check-in',origin);url.searchParams.set('badge',badge.id);if(brandId)url.searchParams.set('brand',brandId);url.searchParams.set('edition',event.id);
   const dataUrl=await qr.toDataURL(url.toString(),{errorCorrectionLevel:'H',margin:2,width:360});
-  return {id:badge.id,url:url.toString(),dataUrl,attendee:attendeeView(registration),event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',start:event.start||''},status:badge.status};
+  const theme=publicTheme(event,brandId);const logo=({riyadh:'/fte-riyadh.png',bengaluru:'/fte-bengaluru.png',dubai:'/fte-dubai.png',growthx:'/gxe-brand.png',custom:'/fte-logo-original.png',default:'/fte-logo-original.png'})[theme];return {id:badge.id,url:url.toString(),dataUrl,attendee:attendeeView(registration),event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',start:event.start||'',theme,logo},status:badge.status};
  }
 
  function parseCode(value){
@@ -115,6 +115,38 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   if(/^FTEBADGE:/i.test(s))s=s.slice(9);
   if(!UUID.test(s))fail(400,'QR code is not a recognised FTE attendee badge');
   return s;
+ }
+
+ function publicTheme(event,brandId){
+  const brand=String(brandName(brandId)||'').toLowerCase();
+  const location=String((event?.city||'')+' '+(event?.name||'')).toLowerCase();
+  if(String(brandId||'').toLowerCase()==='gxe'||/growth\s*x/.test(brand)||/growth\s*x/.test(location))return 'growthx';
+  if(/\briyadh\b/.test(location))return 'riyadh';
+  if(/\b(?:bengaluru|bangalore)\b/.test(location))return 'bengaluru';
+  if(/\bdubai\b/.test(location))return 'dubai';
+  return brandId&&brandId!=='fte'?'custom':'default';
+ }
+ function publicLookup(code,brandId='fte',editionId=''){
+  const id=parseCode(code),badge=badgeRow(id);
+  if(!badge)fail(404,'Badge not found');
+  const registration=get('registrations',badge.registration_id),event=get('events',badge.event_id);
+  if(!registration||!event||registration.eventId!==event.id)fail(404,'Badge not found');
+  const scope=brandId||'fte';
+  if(!brandAllowed(event.id,scope)||(editionId&&editionId!==event.id))fail(404,'Badge not found');
+  if(badge.status==='Revoked'||registration.status==='Cancelled'||registration.status==='Pending')return {state:'invalid',valid:false,alreadyCheckedIn:false};
+  const alreadyCheckedIn=badge.status==='Checked in'||registration.status==='Checked in';
+  if(!alreadyCheckedIn&&!(badge.status==='Issued'&&registration.status==='Confirmed'))return {state:'invalid',valid:false,alreadyCheckedIn:false};
+  const theme=publicTheme(event,scope);
+  const logo=({riyadh:'/fte-riyadh.png',bengaluru:'/fte-bengaluru.png',dubai:'/fte-dubai.png',growthx:'/gxe-brand.png',custom:'/fte-logo-original.png',default:'/fte-logo-original.png'})[theme];
+  const prefix=({riyadh:'RIY',bengaluru:'BLR',dubai:'DXB',growthx:'GXE',custom:'FTE',default:'FTE'})[theme]||'FTE';
+  return {
+   state:alreadyCheckedIn?'checked-in':'valid',
+   valid:!alreadyCheckedIn,
+   alreadyCheckedIn,
+   attendee:{name:String(registration.name||'Attendee').slice(0,120),category:String(registration.category||'Delegate').slice(0,40)},
+   event:{name:String(event.name||'FutureTech Expo').slice(0,180),city:String(event.city||'').slice(0,100),country:String(event.country||'').slice(0,100),start:String(event.start||'').slice(0,20),theme,logo},
+   reference:prefix+'-'+id.replace(/-/g,'').slice(0,8).toUpperCase()
+  };
  }
  function lookup(user,code,brandId){
   const id=parseCode(code),{badge,registration,event}=requireBadge(user,id,brandId);
@@ -155,5 +187,5 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
    return {ok:true,id,status:'Revoked'};
   });
  }
- return {overview,issue,qrImage,lookup,scan,revoke,exportData};
+ return {overview,issue,qrImage,lookup,publicLookup,scan,revoke,exportData};
 }
