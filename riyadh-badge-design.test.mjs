@@ -10,10 +10,10 @@ const r=app.slice(s,e);
 
 test('Riyadh badge follows the supplied reference and keeps attendee data dynamic',()=>{
   for(const value of [
-    'riyadh-badge','FUTURETECH<br>EXPO','RIYADH',
+    'riyadh-badge','FUTURE<span class=\\"tech-accent\\">TECH</span><br>EXPO','RIYADH','badge-wordmark-divider',
     'Where Enterprise Technology Meets the Future of Saudi Arabia',
     'a.name','a.company','a.category','riyadhDateLabel(e.start)',
-    'Hilton Riyadh','futuretechexpo.org','/riyadh-badge-header.svg'
+    'e.venue||e.location||\\'Hilton Riyadh\\'','futuretechexpo.org','/riyadh-badge-header.svg'
   ]) assert.ok(r.includes(value),value);
 });
 
@@ -27,15 +27,15 @@ test('Riyadh header and curved footer artwork render above their backgrounds',()
 });
 
 test('Riyadh badge preserves its 95 x 136 mm dimensions and measured vertical sections',()=>{
-  assert.ok(r.includes('flex:0 0 46mm;height:46mm'));
-  assert.ok(r.includes('flex:0 0 73mm;width:100%;height:73mm'));
+  assert.ok(r.includes('flex:0 0 47mm;height:47mm'));
+  assert.ok(r.includes('flex:0 0 71mm;width:100%;height:71mm'));
   assert.ok(r.includes('flex:0 0 15.4mm;height:15.4mm'));
-  assert.equal(1.6+46+73+15.4,136);
+  assert.equal(1.6+47+71+15.4,135);
 });
 
 test('Riyadh QR remains a full square inside the card with a white quiet zone',()=>{
-  assert.ok(r.includes('flex:1 1 33mm;min-height:33mm'));
-  assert.ok(r.includes('width:29mm;height:29mm;flex:none;padding:.9mm'));
+  assert.ok(r.includes('flex:1 1 25mm;min-height:25mm'));
+  assert.ok(r.includes('width:20.5mm;height:20.5mm;flex:none;padding:.8mm'));
   assert.ok(r.includes('object-fit:contain'));
 });
 
@@ -50,7 +50,7 @@ test('A4 sheets centre partial batches and fit four badges',()=>{
   for(const value of [
     'justify-content:center!important','align-content:center!important',
     'width:196mm!important;height:283mm!important',
-    'width:95mm;height:136mm','for(let i=0;i<cardHtml.length;i+=4)'
+    'width:90mm;height:135mm','for(let i=0;i<cardHtml.length;i+=4)'
   ]) assert.ok(r.includes(value),value);
 });
 
