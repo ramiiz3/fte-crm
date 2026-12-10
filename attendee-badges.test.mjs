@@ -9,7 +9,7 @@ function harness(){
  const now=()=> '2026-12-10T10:00:00.000Z';
  const stamp=now();
  const put=(id,kind,data)=>db.prepare('INSERT INTO records VALUES(?,?,?,?,?)').run(id,kind,JSON.stringify(data),stamp,stamp);
- const ev1={name:'FutureTech Expo Riyadh 2027',city:'Riyadh',country:'Saudi Arabia',start:'2027-02-01',brandId:'fte'};
+ const ev1={name:'FutureTech Expo Riyadh 2027',city:'Riyadh',country:'Saudi Arabia',venue:'Hilton Riyadh',start:'2027-02-01',brandId:'fte'};
  const ev2={name:'FutureTech Expo Dubai',city:'Dubai',country:'UAE',start:'2027-03-01',brandId:'gxe'};
  put('event-1','events',ev1);put('event-2','events',ev2);
  const registration=(id,eventId,name,status='Confirmed',category='Delegate',contactId='contact-1')=>put(id,'registrations',{name,email:id+'@example.com',company:'Example Co',eventId,status,category,contactId});
@@ -59,6 +59,7 @@ test('QR payload is an opaque check-in URL and contains no attendee personal dat
  const h=harness();try{
   const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
   const image=await h.service.qrImage(admin,batch.badges[0].id,'fte','https://crm.example.com');
+  assert.equal(image.event.venue,'Hilton Riyadh');
   const decoded=Buffer.from(image.dataUrl.split(',')[1],'base64').toString();
   assert.equal(decoded,image.url);assert.match(image.url,/^https:\/\/crm\.example\.com\/check-in\?badge=/);assert.match(image.url,/brand=fte/);assert.match(image.url,/edition=event-1/);
   assert.doesNotMatch(image.url,/Confirmed%20attendee|example\.com%40|Example%20Co/);
