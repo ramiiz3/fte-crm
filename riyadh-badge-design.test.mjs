@@ -10,7 +10,7 @@ const r=app.slice(s,e);
 
 test('Riyadh badge follows the supplied reference and keeps attendee data dynamic',()=>{
   for(const value of [
-    'riyadh-badge','FUTURE<span class=\\"tech-accent\\">TECH</span><br>EXPO','RIYADH','badge-wordmark-divider',
+    'riyadh-badge','FUTURE<span class="tech-accent">TECH</span><br>EXPO','RIYADH','badge-wordmark-divider',
     'Where Enterprise Technology Meets the Future of Saudi Arabia',
     'a.name','a.company','a.category','riyadhDateLabel(e.start)',
     'e.venue||e.location||','Hilton Riyadh','futuretechexpo.org','/riyadh-badge-header.svg'
