@@ -321,18 +321,21 @@ async function badgeApi(path,method='GET',data){
 function badgeActive(row){return ['Issued','Checked in'].includes(row.badge?.status);}
 function badgeEligible(row){return row.status==='Confirmed'&&!badgeActive(row);}
 async function badgeManager(eventId=badgeEventId||eventFilter||state?.edition||'',category=badgeCategory){
- if(!canManage())return toast('Only Admin or CEO can generate attendee batches');
- const events=R('events');if(!events.length){openModal('Attendee badge manager',empty('Create an event before generating attendee badges.'));return;}
+ if(!canManage())return toast('Only Admin or CEO can generate attendee QR codes');
+ const events=R('events');if(!events.length){openModal('Attendee contact QR generator',empty('Create an event before generating attendee QR codes.'));return;}
  if(!events.some(e=>e.id===eventId))eventId=events.find(e=>e.id===eventFilter)?.id||events.find(e=>e.id===state?.edition)?.id||events[0].id;
  badgeEventId=eventId;badgeCategory=category;
  let data;try{data=await badgeApi('?eventId='+encodeURIComponent(eventId));badgeManagerData=data;}catch(err){toast(err.message);return;}
  const rows=data.registrations.filter(r=>category==='All'||r.category===category);
- const eligible=rows.filter(badgeEligible),issued=rows.filter(r=>r.badge?.status==='Issued').length,checked=rows.filter(r=>r.badge?.status==='Checked in'||r.status==='Checked in').length;
- const eventOptions=events.map(e=>`<option value="${esc(e.id)}" ${e.id===eventId?'selected':''}>${esc(e.name)}</option>`).join('');
- const categoryOptions=['All',...badgeCategories].map(c=>`<option value="${esc(c)}" ${c===category?'selected':''}>${esc(c==='All'?'All attendee types':c)}</option>`).join('');
- const list=rows.length?rows.slice(0,250).map(r=>`<div class="lineitem"><label class="badge-pick-label"><input type="checkbox" data-badge-pick value="${esc(r.id)}" ${badgeEligible(r)?'':'disabled'}><span><strong>${esc(r.name)}</strong><small>${esc(r.company||'Company not provided')} · ${esc(r.category||'Delegate')}</small></span></label><div class="actions">${pill(r.status)}${r.badge?pill(r.badge.status):pill('No badge')}${r.badge&&['Issued','Checked in'].includes(r.badge.status)&&['Confirmed','Checked in'].includes(r.status)?btn('Print','badgeprintone:'+r.badge.id,'small','printer'):''}${r.badge?.status==='Issued'?btn('Revoke','badgerevoke:'+r.badge.id,'small','ban'):''}</div></div>`).join(''):`${empty('No registrations match this event and attendee category.')}`;
- const batches=data.batches.map(b=>`<div class="lineitem"><div><strong>${esc(b.category==='All'?'All attendee types':b.category)} · ${b.count} badge(s)</strong><small>${esc(new Date(b.createdAt).toLocaleString())} · Batch ${esc(b.id.slice(0,8).toUpperCase())}</small></div>${btn('Print batch','badgeprintbatch:'+b.id,'small','printer')}</div>`).join('')||empty('No badge batches generated yet.');
- openModal('Attendee badge manager',`<div class="stack"><div class="intro">Generate secure, individual QR badges for confirmed registrations. Pending and cancelled registrations are never issued a badge. QR codes contain a random check-in token, not attendee contact details.</div><div class="formgrid"><label>Event<select id="badge-event">${eventOptions}</select></label><label>Attendee category<select id="badge-category">${categoryOptions}</select></label></div><div class="metrics"><div class="metric"><strong>${data.summary.confirmed}</strong><small>Confirmed</small></div><div class="metric"><strong>${eligible.length}</strong><small>Eligible in filter</small></div><div class="metric"><strong>${issued}</strong><small>Issued</small></div><div class="metric"><strong>${checked}</strong><small>Checked in</small></div></div><div class="panel stack"><div class="cardrow"><div><strong>Confirmed attendee list</strong><small>${rows.length>250?'Showing the first 250 registrations. Batch generation still covers all matching records.':rows.length+' registration(s) in this filter.'}</small></div><div class="actions">${btn('Generate selected','badgegenerate:selected','small primary','qr-code')}${btn('Generate all eligible','badgegenerate:all','primary','zap')}</div></div><div id="badge-attendee-list">${list}</div><div class="actions">${btn('Print all issued badges','badgeprint:all','small','printer')}${btn('Export attendance CSV','badgeexport','small','download')}${btn('Open QR check-in','badgecheckin','small','scan-line')}</div></div><div class="panel stack"><div class="cardrow"><strong>Badge batch history</strong><small>${data.batches.length} batch(es)</small></div>${batches}</div></div>`);
+ const eligible=rows.filter(badgeEligible),issued=rows.filter(r=>badgeActive(r)&&['Confirmed','Checked in'].includes(r.status)).length,checked=rows.filter(r=>r.badge?.status==='Checked in'||r.status==='Checked in').length;
+ const eventOptions=events.map(e=>'<option value="'+esc(e.id)+'" '+(e.id===eventId?'selected':'')+'>'+esc(e.name)+'</option>').join('');
+ const categoryOptions=['All',...badgeCategories].map(c=>'<option value="'+esc(c)+'" '+(c===category?'selected':'')+'>'+esc(c==='All'?'All attendee types':c)+'</option>').join('');
+ const list=rows.length?rows.slice(0,250).map(r=>{
+  const available=badgeActive(r)&&['Confirmed','Checked in'].includes(r.status);
+  return '<div class="lineitem"><label class="badge-pick-label"><input type="checkbox" data-badge-pick value="'+esc(r.id)+'" '+(badgeEligible(r)?'':'disabled')+'><span><strong>'+esc(r.name)+'</strong><small>'+esc(r.company||'Company not provided')+' · '+esc(r.category||'Delegate')+'</small></span></label><div class="actions">'+pill(r.status)+(r.badge?pill(r.badge.status):pill('QR not generated'))+(available?btn('Download PNG','badgecontactpng:'+r.badge.id,'small','download'):'')+(r.badge?.status==='Issued'?btn('Revoke','badgerevoke:'+r.badge.id,'small','ban'):'')+'</div></div>';
+ }).join(''):empty('No registrations match this event and attendee category.');
+ const batches=data.batches.map(b=>'<div class="lineitem"><div><strong>'+esc(b.category==='All'?'All attendee types':b.category)+' · '+b.count+' QR code(s)</strong><small>'+esc(new Date(b.createdAt).toLocaleString())+' · Batch '+esc(b.id.slice(0,8).toUpperCase())+'</small></div>'+btn('Download ZIP','badgecontactzipbatch:'+b.id,'small','download')+'</div>').join('')||empty('No QR batches generated yet.');
+ openModal('Attendee contact QR generator','<div class="stack"><div class="intro"><strong>These are contact-saving QR codes, not check-in codes.</strong> Each QR contains a standard vCard with the attendee’s available name, company, job title, phone, email and website. Scan it with a phone camera, review the contact and tap <strong>Add to Contacts</strong> or <strong>Create New Contact</strong> to save it on that phone.</div><div class="formgrid"><label>Event<select id="badge-event">'+eventOptions+'</select></label><label>Attendee category<select id="badge-category">'+categoryOptions+'</select></label></div><div class="metrics"><div class="metric"><strong>'+data.summary.confirmed+'</strong><small>Confirmed</small></div><div class="metric"><strong>'+eligible.length+'</strong><small>Need QR generation</small></div><div class="metric"><strong>'+issued+'</strong><small>QR generated</small></div><div class="metric"><strong>'+checked+'</strong><small>Checked in</small></div></div><div class="panel stack"><div class="cardrow"><div><strong>Attendee contact QR codes</strong><small>'+(rows.length>250?'Showing first 250 attendees. ZIP downloads include all matching attendees.':rows.length+' attendee(s) in this filter.')+'</small></div><div class="actions">'+btn('Generate selected','badgegenerate:selected','small primary','qr-code')+btn('Generate all eligible','badgegenerate:all','primary','zap')+'</div></div><div id="badge-attendee-list">'+list+'</div><div class="actions">'+btn('Download all PNGs as ZIP','badgecontactzip','primary','archive')+'</div></div><div class="panel stack"><div class="cardrow"><strong>QR batch history</strong><small>'+data.batches.length+' batch(es)</small></div>'+batches+'</div><small class="muted">Privacy: the contact details are encoded inside the QR image. Anyone who has the image can read and save those details. No CRM sign-in or internet connection is required to import the vCard.</small></div>');
  $('#badge-event').onchange=e=>badgeManager(e.target.value,badgeCategory);
  $('#badge-category').onchange=e=>badgeManager(badgeEventId,e.target.value);
 }
@@ -393,6 +396,142 @@ async function badgePrintRows(rows){
   if(imgs.some(img=>!img.naturalWidth))throw new Error('A badge image did not load. Please retry printing.');
   setTimeout(()=>{try{win.print()}catch{}},300);toast(cards.length+' premium attendee badge(s) prepared for printing or Save as PDF');
  }catch(err){win.close();toast(err.message||'Unable to prepare attendee badges');}
+}
+
+function badgeSafeFilename(name){
+ let safe=String(name||'Attendee').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[<>:"/\\|?*\x00-\x1f]/g,' ').replace(/\s+/g,'_').replace(/^\.+|\.+$/g,'').slice(0,80);
+ return safe||'Attendee';
+}
+function badgePngDownload(name,dataUrl){
+ const a=document.createElement('a');a.href=dataUrl;a.download=name;a.style.display='none';document.body.append(a);a.click();a.remove();
+}
+function badgePngBytes(dataUrl){
+ const part=String(dataUrl||'').split(',')[1];if(!part)throw Error('The QR image was returned in an invalid format');
+ const binary=atob(part),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
+function badgeCrc32(bytes){
+ let crc=0xffffffff;
+ for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+ return (crc^0xffffffff)>>>0;
+}
+function badgeZip(files){
+ const encoder=new TextEncoder(),local=[],central=[];let offset=0,centralSize=0;
+ for(const file of files){
+  const name=encoder.encode(file.name),data=file.data,crc=badgeCrc32(data);
+  const localHeader=new Uint8Array(30+name.length),lv=new DataView(localHeader.buffer);
+  lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x0800,true);lv.setUint16(8,0,true);lv.setUint32(14,crc,true);lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,name.length,true);lv.setUint16(28,0,true);localHeader.set(name,30);
+  local.push(localHeader,data);
+  const centralHeader=new Uint8Array(46+name.length),cv=new DataView(centralHeader.buffer);
+  cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x0800,true);cv.setUint16(10,0,true);cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,name.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);centralHeader.set(name,46);
+  central.push(centralHeader);centralSize+=centralHeader.length;offset+=localHeader.length+data.length;
+ }
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(4,0,true);ev.setUint16(6,0,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);ev.setUint16(20,0,true);
+ return new Blob([...local,...central,end],{type:'application/zip'});
+}
+async function badgeContactQr(row){
+ const result=await badgeApi('/contact-qr?id='+encodeURIComponent(row.badge.id));
+ if(!result.dataUrl?.startsWith('data:image/png;base64,'))throw Error('The contact QR image could not be generated');
+ return result.dataUrl;
+}
+async function badgeDownloadPng(id){
+ if(!canManage())return toast('Only Admin or CEO can download attendee QR codes');
+ const row=(badgeManagerData?.registrations||[]).find(r=>r.badge?.id===id);
+ if(!row||!badgeActive(row))return toast('Refresh the attendee list and try again');
+ try{const dataUrl=await badgeContactQr(row);badgePngDownload(badgeSafeFilename(row.name)+'.png',dataUrl);toast('Contact QR downloaded for '+row.name);}
+ catch(err){toast(err.message);}
+}
+async function badgeDownloadZip(batchId=''){
+ if(!canManage())return toast('Only Admin or CEO can download attendee QR codes');
+ let rows=(badgeManagerData?.registrations||[]).filter(r=>badgeActive(r)&&['Confirmed','Checked in'].includes(r.status));
+ if(batchId)rows=rows.filter(r=>r.badge?.batchId===batchId);
+ if(!rows.length)return toast('Generate contact QR codes first');
+ if(rows.length>1000)return toast('Download a maximum of 1,000 QR codes in one ZIP. Filter by attendee category or use individual PNG downloads.');
+ const button=modal.querySelector('[data-action="badgecontactzip'+(batchId?'batch:'+batchId:'')+'"]');if(button)button.disabled=true;
+ try{
+  const files=[],used=new Map();
+  for(let i=0;i<rows.length;i+=8){
+   const chunk=rows.slice(i,i+8);
+   const generated=await Promise.all(chunk.map(async row=>({row,dataUrl:await badgeContactQr(row)})));
+   for(const item of generated){
+    const base=badgeSafeFilename(item.row.name),key=base.toLowerCase(),count=(used.get(key)||0)+1;used.set(key,count);
+    const filename=(count===1?base:base+'_'+count)+'.png';
+    files.push({name:filename,data:badgePngBytes(item.dataUrl)});
+   }
+  }
+  const blob=badgeZip(files),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=badgeSafeFilename((R('events').find(e=>e.id===badgeEventId)?.name||'FTE_Attendees').replace(/[^a-z0-9]+/gi,'_'))+'_Contact_QR_Codes.zip';
+  a.style.display='none';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  toast(files.length+' attendee contact QR PNG(s) downloaded in one ZIP file.');
+ }catch(err){toast(err.message||'Unable to build the attendee QR ZIP');}
+ finally{if(button)button.disabled=false;}
+}
+async function badgeAction(cmd,k){
+ if(cmd==='badgemanager')return badgeManager();
+ if(cmd==='badgecheckin')return badgeScanDialog();
+ if(cmd==='badgegenerate')return badgeGenerate(k);
+ if(cmd==='badgecontactpng')return badgeDownloadPng(k);
+ if(cmd==='badgecontactzip')return badgeDownloadZip();
+ if(cmd==='badgecontactzipbatch')return badgeDownloadZip(k);
+ if(cmd==='badgeexport'){
+  const rows=badgeManagerData?.registrations||[],fields=['name','company','category','status','badgeStatus','badgeIssuedAt','checkedInAt','checkedInBy'];
+  const csv=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const lines=[fields.map(csv).join(','),...rows.map(r=>[r.name,r.company,r.category,r.status,r.badge?.status||'Not issued',r.badge?.createdAt||'',r.badge?.checkedInAt||'',r.badge?.checkedInBy||''].map(csv).join(','))];
+  download('FTE-attendance-'+(badgeEventId||'event')+'.csv',lines.join('\r\n'));return toast('Attendance report exported');
+ }
+ if(cmd==='badgerevoke'){
+  if(!canManage()||!confirm('Revoke this unused attendee QR? It will no longer be available for download.'))return;
+  try{await badgeApi('/revoke','POST',{id:k});toast('Attendee QR revoked');await badgeManager(badgeEventId,badgeCategory);}catch(err){toast(err.message);}
+ }
+}
+.setUint16(8,0,true);lv.setUint32(14,crc,true);lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,name.length,true);lv.setUint16(28,0,true);localHeader.set(name,30);
+  local.push(localHeader,data);
+  const centralHeader=new Uint8Array(46+name.length),cv=new DataView(centralHeader.buffer);
+  cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x0800,true);cv.setUint16(10,0,true);cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,name.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);centralHeader.set(name,46);
+  central.push(centralHeader);centralSize+=centralHeader.length;offset+=localHeader.length+data.length;
+ }
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(4,0,true);ev.setUint16(6,0,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);ev.setUint16(20,0,true);
+ return new Blob([...local,...central,end],{type:'application/zip'});
+}
+async function badgeContactQr(row){
+ const result=await badgeApi('/contact-qr?id='+encodeURIComponent(row.badge.id));
+ if(!result.dataUrl?.startsWith('data:image/png;base64,'))throw Error('The contact QR image could not be generated');
+ return result.dataUrl;
+}
+async function badgeDownloadPng(id){
+ if(!canManage())return toast('Only Admin or CEO can download attendee QR codes');
+ const row=(badgeManagerData?.registrations||[]).find(r=>r.badge?.id===id);
+ if(!row||!badgeActive(row))return toast('Refresh the attendee list and try again');
+ try{const dataUrl=await badgeContactQr(row);badgePngDownload(badgeSafeFilename(row.name)+'.png',dataUrl);toast('Contact QR downloaded for '+row.name);}
+ catch(err){toast(err.message);}
+}
+async function badgeDownloadZip(batchId=''){
+ if(!canManage())return toast('Only Admin or CEO can download attendee QR codes');
+ let rows=(badgeManagerData?.registrations||[]).filter(r=>badgeActive(r)&&['Confirmed','Checked in'].includes(r.status));
+ if(batchId)rows=rows.filter(r=>r.badge?.batchId===batchId);
+ if(!rows.length)return toast('Generate contact QR codes first');
+ if(rows.length>1000)return toast('Download a maximum of 1,000 QR codes in one ZIP. Filter by attendee category or use individual PNG downloads.');
+ const button=modal.querySelector('[data-action="badgecontactzip'+(batchId?'batch:'+batchId:'')+'"]');if(button)button.disabled=true;
+ try{
+  const files=[],used=new Map();
+  for(let i=0;i<rows.length;i+=8){
+   const chunk=rows.slice(i,i+8);
+   const generated=await Promise.all(chunk.map(async row=>({row,dataUrl:await badgeContactQr(row)})));
+   for(const item of generated){
+    const base=badgeSafeFilename(item.row.name),key=base.toLowerCase(),count=(used.get(key)||0)+1;used.set(key,count);
+    const filename=(count===1?base:base+'_'+count)+'.png';
+    files.push({name:filename,data:badgePngBytes(item.dataUrl)});
+   }
+  }
+  const blob=badgeZip(files),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=badgeSafeFilename((R('events').find(e=>e.id===badgeEventId)?.name||'FTE_Attendees').replace(/[^a-z0-9]+/gi,'_'))+'_Contact_QR_Codes.zip';
+  a.style.display='none';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  toast(files.length+' attendee contact QR PNG(s) downloaded in one ZIP file.');
+ }catch(err){toast(err.message||'Unable to build the attendee QR ZIP');}
+ finally{if(button)button.disabled=false;}
 }
 async function badgeAction(cmd,k){
  if(cmd==='badgemanager')return badgeManager();
