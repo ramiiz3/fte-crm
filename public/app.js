@@ -371,20 +371,105 @@ function badgeScanDialog(initialCode=''){
  if(initialCode)badgeLookup(initialCode);
 }
 async function badgePrintRows(rows){
- const win=window.open('about:blank','_blank');if(!win)return toast('Allow pop-ups to print attendee badges');
+ const win=window.open('about:blank','_blank');
+ if(!win)return toast('Allow pop-ups to print attendee badges');
  if(!rows.length){win.close();return toast('There are no issued badges to print');}
- win.document.open();win.document.write('<!doctype html><title>Preparing official attendee badges…</title><body style="font:16px system-ui;padding:32px;background:#071226;color:#fff">Preparing event badges…</body>');win.document.close();
+ win.document.open();
+ win.document.write('<!doctype html><title>Preparing official attendee badges…</title><body style="font:16px system-ui;padding:32px;background:#071b18;color:#fff">Preparing premium event badges…</body>');
+ win.document.close();
  try{
-  const cards=[];for(let i=0;i<rows.length;i+=6){const generated=await Promise.all(rows.slice(i,i+6).map(async r=>{const qr=await badgeApi('/qr?id='+encodeURIComponent(r.badge.id));return {...r,qr};}));cards.push(...generated);}
-  const dateLabel=value=>{if(!value)return 'As per event schedule';const d=new Date(value+'T00:00:00');return Number.isNaN(d.getTime())?value:new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'}).format(d);};
-  const cardHtml=cards.map(r=>{const e=r.qr.event||{},a=r.qr.attendee||r,theme=['riyadh','bengaluru','dubai','growthx','custom'].includes(e.theme)?e.theme:'default',logo=e.logo||'/fte-logo-original.png',location=[e.city,e.country].filter(Boolean).join(', '),prefix=({riyadh:'RIY',bengaluru:'BLR',dubai:'DXB',growthx:'GXE',custom:'FTE',default:'FTE'})[theme],ref=prefix+'-'+String(r.badge.id).replace(/-/g,'').slice(0,8).toUpperCase();
-   return '<article class="badge theme-'+theme+'"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><header><img src="'+esc(logo)+'" alt="FutureTech Expo"><div class="stamp"><span>FUTURETECH EXPO</span><b>OFFICIAL ATTENDEE PASS</b></div></header><div class="rule"></div><div class="event"><span>EVENT / EDITION</span><strong>'+esc(e.name||'FutureTech Expo')+'</strong></div><div class="category">'+esc(String(a.category||'Delegate').toUpperCase())+'</div><div class="identity"><span>ATTENDEE</span><h1>'+esc(a.name||'Attendee')+'</h1><p>'+esc(a.company||'Official event guest')+'</p></div><div class="facts"><div><span>LOCATION</span><b>'+esc(location||'FutureTech Expo')+'</b></div><div><span>EVENT DATE</span><b>'+esc(dateLabel(e.start))+'</b></div></div><div class="entry"><div class="qrframe"><img src="'+esc(r.qr.dataUrl)+'" alt="Secure attendee QR code"></div><div class="entry-copy"><span>ENTRY CREDENTIAL</span><b>SCAN TO VERIFY</b><p>Present this badge at event registration.</p><div class="ref"><small>PASS REFERENCE</small><strong>'+esc(ref)+'</strong></div></div></div><footer><span>FUTURETECH EXPO</span><i></i><span>AUTHORISED EVENT ENTRY</span></footer></article>';
+  const cards=[];
+  for(let i=0;i<rows.length;i+=6){
+   const generated=await Promise.all(rows.slice(i,i+6).map(async r=>{
+    const qr=await badgeApi('/qr?id='+encodeURIComponent(r.badge.id));
+    return {...r,qr};
+   }));
+   cards.push(...generated);
+  }
+  const dateParts=value=>{
+   if(!value)return null;
+   const d=new Date(value+'T00:00:00');
+   if(Number.isNaN(d.getTime()))return null;
+   return {
+    day:new Intl.DateTimeFormat('en-GB',{day:'2-digit'}).format(d),
+    month:new Intl.DateTimeFormat('en-GB',{month:'short'}).format(d).toUpperCase(),
+    full:new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'}).format(d)
+   };
+  };
+  const cardHtml=cards.map(r=>{
+   const e=r.qr.event||{},a=r.qr.attendee||r;
+   const theme=['riyadh','bengaluru','dubai','growthx','custom'].includes(e.theme)?e.theme:'default';
+   const logo=e.logo||'/fte-logo-original.png';
+   const location=[e.city,e.country].filter(Boolean).join(', ');
+   const date=dateParts(e.start);
+   const prefix=({riyadh:'RIY',bengaluru:'BLR',dubai:'DXB',growthx:'GXE',custom:'FTE',default:'FTE'})[theme];
+   const passRef=prefix+'-'+String(r.badge.id||'').replace(/-/g,'').slice(0,10).toUpperCase();
+   const category=String(a.category||'Delegate');
+   const categoryClass=category.toLowerCase().replace(/[^a-z0-9-]/g,'');
+   const company=a.company?'<p class="badge-company">'+esc(a.company)+'</p>':'';
+   const stamp=date?'<div class="edition-seal"><b>'+esc(date.day)+'</b><small>'+esc(date.month)+'</small></div>':'';
+   return '<article class="badge theme-'+theme+'">'+
+    '<div class="badge-orbit badge-orbit-a" aria-hidden="true"></div><div class="badge-orbit badge-orbit-b" aria-hidden="true"></div>'+
+    '<div class="badge-edge" aria-hidden="true"></div>'+
+    '<header class="badge-top">'+
+     '<div class="badge-logo"><img src="'+esc(logo)+'" alt="FutureTech Expo logo"></div>'+
+     '<div class="badge-stamp"><span>FUTURETECH EXPO</span><b>OFFICIAL CREDENTIAL</b><em>'+esc((theme==='riyadh'?'RIYADH':theme==='bengaluru'?'BENGALURU':theme==='dubai'?'DUBAI':theme==='growthx'?'GROWTHX':'EVENT')+(date?' · '+date.day+' '+date.month:'') )+'</em></div>'+
+    '</header>'+
+    '<section class="badge-edition"><div class="badge-edition-copy"><span class="badge-eyebrow">EVENT / EDITION</span><h2>'+esc(e.name||'FutureTech Expo')+'</h2></div>'+stamp+'</section>'+
+    '<div class="badge-category category-'+categoryClass+'"><i aria-hidden="true"></i>'+esc(category.toUpperCase())+'</div>'+
+    '<section class="badge-identity"><span class="badge-eyebrow">ATTENDEE</span><h1>'+esc(a.name||'Attendee')+'</h1>'+company+'</section>'+
+    '<section class="badge-facts"><div><span>LOCATION</span><strong>'+esc(location||'FutureTech Expo')+'</strong></div><div><span>EVENT DATE</span><strong>'+esc(date?.full||'As per event schedule')+'</strong></div></section>'+
+    '<section class="badge-entry"><div class="qr-frame"><img class="badge-qr" src="'+esc(r.qr.dataUrl)+'" alt="Secure attendee QR code"></div><div class="badge-entry-copy"><span class="badge-eyebrow">ENTRY CREDENTIAL</span><h3>SCAN TO VERIFY</h3><p>Present this badge at event registration.</p><div class="badge-reference"><span>PASS REFERENCE</span><b>'+esc(passRef)+'</b></div></div></section>'+
+    '<footer class="badge-footer"><span>FUTURETECH EXPO</span><b>AUTHORISED EVENT ENTRY</b></footer>'+
+   '</article>';
   });
-  const pages=[];for(let i=0;i<cardHtml.length;i+=4)pages.push('<section class="sheet">'+cardHtml.slice(i,i+4).join('')+'</section>');
-  const css='@page{size:A4 portrait;margin:7mm}*{box-sizing:border-box}html,body{margin:0;font-family:Inter,Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#e9eef4;color:#fff}.sheet{width:196mm;min-height:282mm;margin:0 auto;display:grid;grid-template-columns:95mm 95mm;grid-auto-rows:136mm;gap:4mm;justify-content:center;align-content:center;break-after:page}.sheet:last-child{break-after:auto}.badge{--accent:#53d9ff;--deep:#07172d;--deep2:#17254f;--glow:#007fb744;--edge:#1bb9e5;position:relative;isolation:isolate;overflow:hidden;width:95mm;height:136mm;padding:7mm 6.5mm 5mm;border:1.1mm solid var(--edge);border-radius:4.4mm;background:radial-gradient(ellipse at 92% 8%,var(--glow),transparent 42%),linear-gradient(148deg,var(--deep),#09192c 56%,var(--deep2));color:#f6f9ff;display:flex;flex-direction:column;break-inside:avoid}.badge:after{content:"";position:absolute;z-index:-1;inset:2.3mm;border:1px solid #ffffff17;border-radius:2.8mm;pointer-events:none}.theme-riyadh{--accent:#65e6ae!important;--deep:#092c24!important;--deep2:#104a37!important;--glow:#0eaa7545!important;--edge:#73e5b3!important}.theme-bengaluru{--accent:#ffbf78!important;--deep:#2d231b!important;--deep2:#194332!important;--glow:#d96b2245!important;--edge:#ffc07c!important}.theme-dubai{--accent:#53d9ff!important;--deep:#07172d!important;--deep2:#17254f!important;--glow:#007fb744!important;--edge:#1bb9e5!important}.theme-growthx{--accent:#ffc27e!important;--deep:#30192e!important;--deep2:#3a1d42!important;--glow:#e76b3245!important;--edge:#ffac7d!important}.theme-custom{--accent:#7ccbe2!important;--deep:#172b39!important;--deep2:#242c48!important;--glow:#4488aa35!important;--edge:#a9d9ee!important}.orbit{position:absolute;z-index:-1;border:1px solid color-mix(in srgb,var(--accent) 26%,transparent);border-radius:50%;pointer-events:none}.orbit-a{width:92mm;height:92mm;right:-52mm;top:25mm;box-shadow:0 0 17mm var(--glow)}.orbit-b{width:58mm;height:58mm;right:-35mm;top:42mm;border-color:color-mix(in srgb,var(--accent) 15%,transparent)}header{display:flex;align-items:center;justify-content:space-between;gap:4mm;min-height:18mm}header img{width:48mm;height:17mm;object-fit:contain;object-position:left center}.stamp{text-align:right;display:grid;gap:1mm}.stamp span{font-size:6.5pt;font-weight:900;letter-spacing:1.8pt;color:var(--accent)}.stamp b{font-size:6.2pt;letter-spacing:1.1pt;color:#d8e4ed}.rule{height:.35mm;margin:3mm 0 4mm;background:linear-gradient(90deg,var(--accent),#ffffff12 82%)}.event{display:grid;gap:1.4mm}.event span,.identity>span,.facts span,.entry-copy>span{font-size:6.2pt;letter-spacing:1.6pt;font-weight:900;color:var(--accent)}.event strong{font-size:10pt;line-height:1.3;text-transform:uppercase;max-height:16mm;overflow:hidden}.category{align-self:flex-start;margin-top:4mm;padding:2mm 4.6mm;border:1px solid color-mix(in srgb,var(--accent) 76%,transparent);border-radius:99mm;background:#ffffff12;font-size:7pt;font-weight:900;letter-spacing:1.4pt}.identity{margin-top:5mm;min-height:30mm;display:flex;flex-direction:column;align-items:flex-start;gap:1.5mm}.identity h1{margin:0;font-size:25pt;line-height:1.02;letter-spacing:-.6pt;overflow-wrap:anywhere;max-height:22mm;overflow:hidden}.identity p{margin:0;color:#c0cfdd;font-size:9pt;line-height:1.2;max-height:9mm;overflow:hidden}.facts{display:grid;grid-template-columns:1.15fr .85fr;gap:4mm;margin-top:1mm;padding:3mm 0;border-top:1px solid #ffffff24;border-bottom:1px solid #ffffff24}.facts>div{display:grid;gap:1.2mm;min-width:0}.facts b{font-size:7.5pt;line-height:1.3;color:#e1ebf5;overflow-wrap:anywhere}.entry{margin-top:auto;display:flex;align-items:center;gap:4mm;padding:4mm 0 3mm}.qrframe{flex:none;width:36mm;height:36mm;border-radius:2.3mm;background:#fff;padding:1.5mm;box-shadow:0 1mm 4mm #0005}.qrframe img{display:block;width:100%;height:100%;object-fit:contain}.entry-copy{min-width:0;display:flex;flex-direction:column;gap:1.5mm}.entry-copy>b{font-size:8.3pt;letter-spacing:.7pt}.entry-copy>p{margin:0;color:#c0cfdd;font-size:7pt;line-height:1.35}.ref{display:flex;flex-direction:column;gap:1mm;margin-top:1mm}.ref small{color:#8198ae;font-size:5.8pt;letter-spacing:1.1pt;font-weight:800}.ref strong{font-size:7pt;letter-spacing:1.6pt}footer{display:flex;align-items:center;justify-content:center;gap:2mm;padding-top:2.5mm;border-top:1px solid #ffffff20;color:#94a9be;font-size:5.6pt;font-weight:850;letter-spacing:1.2pt}footer i{width:1mm;height:1mm;border-radius:50%;background:var(--accent)}@media print{body{background:#fff}}@media screen{body{padding:10mm 0}.sheet{margin:0 auto 10mm;box-shadow:0 5mm 18mm #172b4225}}';
-  win.document.open();win.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FutureTech Expo · Official Attendee Badges</title><style>'+css+'</style></head><body>'+pages.join('')+'</body></html>');win.document.close();win.focus();
-  const imgs=[...win.document.images];await Promise.all(imgs.map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=img.onerror=resolve;setTimeout(resolve,3000)})));
-  setTimeout(()=>{try{win.print()}catch{}},250);toast(cards.length+' premium attendee badge(s) prepared for printing or Save as PDF');
+  const pages=[];
+  for(let i=0;i<cardHtml.length;i+=4){
+   const group=cardHtml.slice(i,i+4);
+   pages.push('<section class="sheet">'+group.join('')+'</section>');
+  }
+  const css=[
+   '@page{size:A4 portrait;margin:7mm}',
+   '*{box-sizing:border-box}',
+   'html,body{margin:0;padding:0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
+   'body{background:#e9eef4;color:#f5fbf7}',
+   '.sheet{width:196mm;height:283mm;margin:10mm auto;display:flex;flex-flow:row wrap;justify-content:center;align-content:center;gap:4mm;background:#fff;box-shadow:0 5mm 18mm #172b4225}',
+   '.badge{--accent:#53d9ff;--gold:#c9b77f;--deep:#07172d;--deep2:#17254f;--glow:#007fb744;--edge:#1bb9e5;position:relative;isolation:isolate;overflow:hidden;flex:0 0 95mm;width:95mm;height:136mm;padding:5mm 5.4mm 4mm;border:1mm solid var(--edge);border-radius:4.2mm;background:radial-gradient(ellipse at 92% 8%,var(--glow),transparent 43%),radial-gradient(ellipse at 5% 92%,#0b8a5b24,transparent 42%),linear-gradient(148deg,var(--deep),#06151d 55%,var(--deep2));color:#f6fbff;display:flex;flex-direction:column;gap:1.2mm;break-inside:avoid;page-break-inside:avoid}',
+   '.badge:after{content:"";position:absolute;z-index:-1;inset:1.7mm;border:1px solid #ffffff19;border-radius:2.8mm;pointer-events:none}',
+   '.badge-edge{position:absolute;z-index:-1;left:0;top:0;width:1.2mm;height:54mm;background:linear-gradient(180deg,var(--gold),var(--accent),transparent)}',
+   '.badge-orbit{position:absolute;z-index:-1;border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:50%;pointer-events:none}',
+   '.badge-orbit-a{width:92mm;height:92mm;right:-50mm;top:22mm;box-shadow:0 0 15mm var(--glow)}.badge-orbit-b{width:58mm;height:58mm;right:-34mm;top:40mm;border-color:color-mix(in srgb,var(--accent) 15%,transparent)}',
+   '.badge.theme-riyadh{--accent:#69e6b1;--gold:#d8c28f;--deep:#041d18;--deep2:#0a3b2e;--glow:#1bd18b3d;--edge:#64dcae}',
+   '.badge.theme-bengaluru{--accent:#ffc078;--gold:#a8d7a6;--deep:#1b241e;--deep2:#174a36;--glow:#db7b2940;--edge:#f0b878}',
+   '.badge.theme-dubai{--accent:#62dcff;--gold:#e3c58c;--deep:#06172d;--deep2:#142c52;--glow:#008ecb45;--edge:#54cdeb}',
+   '.badge.theme-growthx{--accent:#ffb978;--gold:#e7b7d9;--deep:#28152d;--deep2:#3d1f46;--glow:#d64b9b40;--edge:#e98ab5}',
+   '.badge.theme-custom{--accent:#8ed8ec;--gold:#d6c38d;--deep:#152736;--deep2:#27334e;--glow:#4488aa38;--edge:#a9d9ee}',
+   '.badge-top{flex:0 0 15mm;min-height:15mm;display:flex;align-items:center;justify-content:space-between;gap:3mm;min-width:0}',
+   '.badge-logo{width:44mm;height:13.2mm;display:flex;align-items:center;min-width:0}.badge-logo img{display:block;width:100%;height:100%;object-fit:contain;object-position:left center}',
+   '.badge-stamp{text-align:right;display:grid;gap:.8mm;min-width:0}.badge-stamp span{font-size:5.2pt;font-weight:900;letter-spacing:1.45pt;color:var(--gold)}.badge-stamp b{font-size:5.7pt;letter-spacing:.9pt;color:#deebe4}.badge-stamp em{font-style:normal;font-size:4.9pt;letter-spacing:1.2pt;color:var(--accent);font-weight:850}',
+   '.badge-edition{flex:0 0 15mm;min-height:15mm;border-top:1px solid #ffffff29;padding-top:2.1mm;display:flex;align-items:flex-start;justify-content:space-between;gap:2mm;min-width:0}',
+   '.badge-edition-copy{min-width:0;display:grid;gap:.9mm}.badge-eyebrow{font-size:5.2pt;letter-spacing:1.45pt;font-weight:900;color:var(--accent)}.badge-edition h2{margin:0;font-size:9.8pt;line-height:1.12;letter-spacing:.18pt;text-transform:uppercase;max-height:8mm;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+   '.edition-seal{flex:none;width:11.5mm;height:11.5mm;border:1px solid color-mix(in srgb,var(--gold) 80%,transparent);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--gold);background:#ffffff08}.edition-seal b{font-size:10pt;line-height:1}.edition-seal small{font-size:4.2pt;letter-spacing:1pt}',
+   '.badge-category{flex:0 0 7mm;height:7mm;align-self:flex-start;display:flex;align-items:center;gap:1.5mm;padding:0 3.4mm;border:1px solid color-mix(in srgb,var(--accent) 75%,transparent);border-radius:99mm;background:color-mix(in srgb,var(--accent) 10%,transparent);color:#e9fff5;font-size:6.1pt;font-weight:900;letter-spacing:1.45pt;white-space:nowrap}.badge-category i{width:1.4mm;height:1.4mm;border-radius:50%;background:var(--accent);box-shadow:0 0 2mm var(--accent)}',
+   '.badge-category.category-vip{border-color:var(--gold);color:var(--gold)}.badge-category.category-speaker{border-color:#b6a6ff;color:#d0c7ff}.badge-category.category-exhibitor{border-color:#8ed8ec;color:#aeeaff}',
+   '.badge-identity{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1mm;overflow:hidden}.badge-identity .badge-eyebrow{color:var(--gold)}.badge-identity h1{margin:0;font-size:24pt;line-height:.98;letter-spacing:-.65pt;overflow-wrap:anywhere;max-height:18mm;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.badge-company{margin:0;color:#b8d0c4;font-size:7pt;line-height:1.2;max-height:5mm;overflow:hidden}',
+   '.badge-facts{flex:0 0 10mm;min-height:10mm;display:grid;grid-template-columns:1.1fr .9fr;gap:3mm;align-items:center;border-top:1px solid #ffffff24;border-bottom:1px solid #ffffff24;padding:1.1mm 0;min-width:0}.badge-facts>div{display:grid;gap:.7mm;min-width:0}.badge-facts span{font-size:4.8pt;letter-spacing:1.2pt;font-weight:900;color:var(--accent)}.badge-facts strong{font-size:6.6pt;line-height:1.2;color:#e3eee8;overflow-wrap:anywhere;max-height:5.4mm;overflow:hidden}',
+   '.badge-entry{flex:0 0 39mm;min-height:39mm;display:grid;grid-template-columns:36mm minmax(0,1fr);gap:3mm;align-items:center;min-width:0}',
+   '.qr-frame{width:36mm;height:36mm;min-width:36mm;min-height:36mm;padding:1.4mm;border-radius:2.2mm;background:#fff;box-shadow:0 1mm 4mm #0006;display:flex;align-items:center;justify-content:center}.badge-qr{display:block;width:100%;height:100%;object-fit:contain}',
+   '.badge-entry-copy{min-width:0;display:flex;flex-direction:column;gap:1.2mm}.badge-entry-copy .badge-eyebrow{color:var(--gold)}.badge-entry-copy h3{margin:0;color:#f4fff9;font-size:7.9pt;line-height:1.05;letter-spacing:.55pt}.badge-entry-copy p{margin:0;color:#bad0c5;font-size:6pt;line-height:1.3;max-width:42mm}.badge-reference{display:grid;gap:.7mm;margin-top:1mm}.badge-reference span{font-size:4.5pt;letter-spacing:1.2pt;color:#8eb1a2;font-weight:900}.badge-reference b{font-size:6.6pt;letter-spacing:1.1pt;color:#f2fff8;overflow-wrap:anywhere}',
+   '.badge-footer{flex:0 0 5mm;min-height:5mm;display:flex;align-items:center;justify-content:space-between;gap:2mm;border-top:1px solid #ffffff24;padding-top:1mm;color:#8eaea0;font-size:4.5pt;font-weight:900;letter-spacing:.95pt}.badge-footer b{color:var(--gold);font-weight:900}',
+   '@media print{html,body{background:#fff}.sheet{margin:0 auto;box-shadow:none;break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}.badge{box-shadow:none}}',
+   '@media screen{.badge{box-shadow:0 3mm 8mm #0002}}'
+  ].join('');
+  win.document.open();
+  win.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FutureTech Expo · Premium attendee badges</title><style>'+css+'</style></head><body>'+pages.join('')+'</body></html>');
+  win.document.close();
+  win.focus();
+  const images=[...win.document.images];
+  await Promise.all(images.map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=img.onerror=resolve;setTimeout(resolve,4000);})));
+  if(images.some(img=>!img.naturalWidth))throw new Error('An attendee logo or QR image did not load. Please retry printing.');
+  setTimeout(()=>{try{win.print();}catch{}},300);
+  toast(cards.length+' premium attendee badge(s) prepared for printing or Save as PDF');
  }catch(err){win.close();toast(err.message||'Unable to prepare attendee badges');}
 }
 async function badgeAction(cmd,k){

@@ -6,6 +6,7 @@
   "admin-contact-delete-api.test.mjs",
   "admin-contact-delete.mjs",
   "admin-contact-delete.test.mjs",
+  "badge-print.test.mjs",
   "attendee-badges.mjs",
   "audience-management.test.mjs",
   "brand-inbox-v5.mjs",
