@@ -26,7 +26,7 @@ test('Riyadh header and curved footer artwork render above their backgrounds',()
   assert.ok(r.includes('.badge-footer span{position:relative;z-index:2;'));
 });
 
-test('Riyadh badge preserves its 95 x 136 mm dimensions and measured vertical sections',()=>{
+test('Riyadh badge preserves its 90 x 135 mm dimensions and measured vertical sections',()=>{
   assert.ok(r.includes('flex:0 0 47mm;height:47mm'));
   assert.ok(r.includes('flex:0 0 71mm;width:100%;height:71mm'));
   assert.ok(r.includes('flex:0 0 15.4mm;height:15.4mm'));
@@ -40,6 +40,8 @@ test('Riyadh QR remains a full square inside the card with a white quiet zone',(
 });
 
 test('date and venue remain readable with calendar and location icons',()=>{
+  assert.ok(app.includes("f('venue','Venue')"),'Event editor exposes a venue field');
+  assert.ok(r.includes('e.venue||e.location||'),'Venue uses event data before its fallback');
   assert.ok(r.includes('class="meta-icon"'));
   assert.ok(r.includes('riyadhDateLabel(e.start)'));
   assert.ok(r.includes("month:'long'"));
