@@ -97,6 +97,49 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   });
  }
 
+
+ function vcardEscape(value){
+  return String(value??'').replace(/\\/g,'\\\\').replace(/\r\n|\n|\r/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
+ }
+ function foldVcardLine(line){
+  const parts=[];let current='';
+  for(const ch of String(line)){
+   if(current&&Buffer.byteLength(current+ch,'utf8')>75){parts.push(current);current=' '+ch;}
+   else current+=ch;
+  }
+  parts.push(current);return parts.join('\r\n');
+ }
+ async function contactQrImage(user,id,brandId){
+  if(!manager(user))fail(403,'Only Admin or CEO can generate attendee contact QR codes');
+  const {badge,registration,event}=requireBadge(user,id,brandId);
+  if(badge.status==='Revoked')fail(410,'This attendee QR has been revoked');
+  if(!['Confirmed','Checked in'].includes(registration.status))fail(409,'Only confirmed attendees can have a contact QR');
+  const linked=registration.contactId?get('contacts',registration.contactId):null;
+  const linkedAllowed=linked&&(!linked.eventId||brandAllowed(linked.eventId,brandId));
+  const profile=linkedAllowed?linked:{};
+  const name=registration.name||profile.name||'Event attendee';
+  const email=registration.email||profile.email||'';
+  const phone=registration.phone||profile.phone||'';
+  const company=registration.company||profile.company||'';
+  const title=registration.title||profile.title||registration.category||'';
+  const website=profile.website||profile.linkedin||registration.website||'';
+  const category=registration.category||'Delegate';
+  const lines=[
+   'BEGIN:VCARD','VERSION:3.0','PRODID:-//FutureTech Expo//Attendee Contact QR//EN',
+   'FN:'+vcardEscape(name),'N:'+vcardEscape(name)+';;;;',
+   ...(company?['ORG:'+vcardEscape(company)]:[]),
+   ...(title?['TITLE:'+vcardEscape(title)]:[]),
+   ...(phone?['TEL;TYPE=CELL,VOICE:'+vcardEscape(phone)]:[]),
+   ...(email?['EMAIL;TYPE=INTERNET:'+vcardEscape(email)]:[]),
+   ...(website?['URL:'+vcardEscape(website)]:[]),
+   'NOTE:'+vcardEscape('FutureTech Expo · '+event.name+' · '+category),
+   'END:VCARD'
+  ];
+  const payload=lines.map(foldVcardLine).join('\r\n')+'\r\n';
+  if(Buffer.byteLength(payload,'utf8')>2800)fail(400,'The attendee contact details are too long for a reliable QR code. Shorten the contact fields and retry.');
+  const dataUrl=await qr.toDataURL(payload,{errorCorrectionLevel:'M',margin:4,width:600});
+  return {id:badge.id,format:'vCard 3.0',dataUrl,attendee:attendeeView(registration),status:badge.status};
+ }
  async function qrImage(user,id,brandId,baseUrl){
   if(!manager(user))fail(403,'Only Admin or CEO can print attendee badges');
   const {badge,registration,event}=requireBadge(user,id,brandId);
@@ -187,5 +230,5 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
    return {ok:true,id,status:'Revoked'};
   });
  }
- return {overview,issue,qrImage,lookup,publicLookup,scan,revoke,exportData};
+ return {overview,issue,qrImage,contactQrImage,lookup,publicLookup,scan,revoke,exportData};
 }
