@@ -105,7 +105,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   let origin;try{const u=new URL(baseUrl);if(!['https:','http:'].includes(u.protocol))throw Error();origin=u.origin;}catch{fail(400,'Invalid CRM address');}
   const url=new URL('/check-in',origin);url.searchParams.set('badge',badge.id);if(brandId)url.searchParams.set('brand',brandId);url.searchParams.set('edition',event.id);
   const dataUrl=await qr.toDataURL(url.toString(),{errorCorrectionLevel:'H',margin:2,width:360});
-  const theme=publicTheme(event,brandId);const logo=({riyadh:'/fte-riyadh.png',bengaluru:'/fte-bengaluru.png',dubai:'/fte-dubai.png',growthx:'/gxe-brand.png',custom:'/fte-logo-original.png',default:'/fte-logo-original.png'})[theme];return {id:badge.id,url:url.toString(),dataUrl,attendee:attendeeView(registration),event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',start:event.start||'',theme,logo},status:badge.status};
+  const theme=publicTheme(event,brandId);const logo=({riyadh:'/fte-riyadh.png',bengaluru:'/fte-bengaluru.png',dubai:'/fte-dubai.png',growthx:'/gxe-brand.png',custom:'/fte-logo-original.png',default:'/fte-logo-original.png'})[theme];return {id:badge.id,url:url.toString(),dataUrl,attendee:attendeeView(registration),event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',venue:event.venue||event.location||'',start:event.start||'',theme,logo},status:badge.status};
  }
 
  function parseCode(value){
