@@ -7,6 +7,8 @@
   "admin-contact-delete.mjs",
   "admin-contact-delete.test.mjs",
   "attendee-badges.mjs",
+  "attendee-contact-qr.mjs",
+  "attendee-contact-qr.test.mjs",
   "audience-management.test.mjs",
   "brand-inbox-v5.mjs",
   "brand-inbox-v5.test.mjs",
@@ -74,6 +76,9 @@
   "public/check-in.css",
   "public/check-in.html",
   "public/check-in.js",
+  "public/contact-card.css",
+  "public/contact-card.html",
+  "public/contact-card.js",
   "public/edition-theme.js",
   "public/favicon.svg",
   "public/fte-bengaluru.png",
@@ -94,6 +99,7 @@
   "public/pwa-512.png",
   "public/pwa-maskable-512.png",
   "public/pwa.js",
+  "public/riyadh-badge-header.svg",
   "public/sales.js",
   "public/style.css",
   "public/sw.js",
@@ -107,6 +113,7 @@
   "reply-followup-v5.mjs",
   "reply-followup-v5.test.mjs",
   "restore-backup.mjs",
+  "riyadh-badge-design.test.mjs",
   "SECURITY-AND-RECOVERY.md",
   "security.mjs",
   "security.test.mjs",
@@ -132,7 +139,5 @@
   "workspace-reset.mjs",
   "workspace-reset.test.mjs",
   "workspace-v5.mjs",
-  "workspace-v5.test.mjs",
-  "public/riyadh-badge-header.svg",
-  "riyadh-badge-design.test.mjs"
+  "workspace-v5.test.mjs"
 ]
