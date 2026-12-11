@@ -73,16 +73,30 @@ test('contact QR encodes a vCard with attendee details that phone scanners can s
   const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
   const image=await h.service.contactQrImage(admin,batch.badges[0].id,'fte');
   const payload=Buffer.from(image.dataUrl.split(',')[1],'base64').toString();
+  const lines=payload.split('\\r\\n');
   assert.equal(image.format,'vCard 3.0');
-  assert.match(payload,/^BEGIN:VCARD\\r\\nVERSION:3\\.0/);
-  assert.match(payload,/FN:Confirmed attendee/);
-  assert.match(payload,/ORG:Example Co/);
-  assert.match(payload,/TITLE:Founder/);
-  assert.match(payload,/TEL;TYPE=CELL,VOICE:\\+971501234567/);
-  assert.match(payload,/EMAIL;TYPE=INTERNET:reg-confirmed@example\\.com/);
-  assert.match(payload,/URL:https:\\/\\/ramshaglobal\\.com/);
-  assert.match(payload,/END:VCARD\\r\\n$/);
+  assert.equal(lines[0],'BEGIN:VCARD');
+  assert.equal(lines[1],'VERSION:3.0');
+  assert.ok(lines.includes('FN:Confirmed attendee'));
+  assert.ok(lines.includes('N:attendee;Confirmed;;;'));
+  assert.ok(lines.includes('ORG:Example Co'));
+  assert.ok(lines.includes('TITLE:Founder'));
+  assert.ok(lines.includes('TEL;TYPE=CELL,VOICE:+971501234567'));
+  assert.ok(lines.includes('EMAIL;TYPE=INTERNET:reg-confirmed@example.com'));
+  assert.ok(lines.includes('URL:https://ramshaglobal.com'));
+  assert.equal(lines[lines.length-2],'END:VCARD');
   assert.doesNotMatch(payload,/check-in\\?badge=/);
+ }finally{h.db.close();}
+});
+
+test('checked-in registrations can receive a contact QR when no active QR exists',async()=>{
+ const h=harness();try{
+  h.save('registrations',{status:'Checked in'},'Admin','reg-confirmed');
+  const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
+  assert.equal(batch.created,1);
+  const image=await h.service.contactQrImage(admin,batch.badges[0].id,'fte');
+  const payload=Buffer.from(image.dataUrl.split(',')[1],'base64').toString();
+  assert.match(payload,/FN:Confirmed attendee/);
  }finally{h.db.close();}
 });
 
