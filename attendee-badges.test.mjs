@@ -73,7 +73,7 @@ test('contact QR encodes a vCard with attendee details that phone scanners can s
   const batch=h.service.issue(admin,{eventId:'event-1',category:'Delegate'},'fte');
   const image=await h.service.contactQrImage(admin,batch.badges[0].id,'fte');
   const payload=Buffer.from(image.dataUrl.split(',')[1],'base64').toString();
-  const lines=payload.split('\\r\\n');
+  const lines=payload.split(String.fromCharCode(13,10));
   assert.equal(image.format,'vCard 3.0');
   assert.equal(lines[0],'BEGIN:VCARD');
   assert.equal(lines[1],'VERSION:3.0');
