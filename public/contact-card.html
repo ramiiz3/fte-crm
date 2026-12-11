@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#082b22">
+<title>Attendee contact | FutureTech Expo</title>
+<link rel="stylesheet" href="/contact-card.css">
+<script src="/contact-card.js" defer></script>
+</head>
+<body data-theme="default">
+<main class="contact-shell">
+ <article class="contact-card" id="contact-card" data-state="loading">
+  <div class="contact-glow" aria-hidden="true"></div>
+  <header class="contact-header">
+   <img id="contact-logo" src="/fte-logo-original.png" alt="FutureTech Expo">
+   <span class="contact-mark">ATTENDEE CONTACT</span>
+  </header>
+  <div class="contact-rule"></div>
+  <section class="contact-intro">
+   <span class="contact-status" id="contact-status">LOADING CONTACT</span>
+   <h1 id="contact-name">Opening contact card</h1>
+   <p id="contact-role"></p>
+   <strong id="contact-company"></strong>
+   <span class="contact-category" id="contact-category"></span>
+  </section>
+  <section class="contact-details" id="contact-details" hidden>
+   <div class="contact-field" id="phone-row" hidden><span>PHONE</span><a id="contact-phone"></a></div>
+   <div class="contact-field" id="email-row" hidden><span>EMAIL</span><a id="contact-email"></a></div>
+   <div class="contact-field" id="linkedin-row" hidden><span>LINKEDIN</span><a id="contact-linkedin" target="_blank" rel="noopener noreferrer"></a></div>
+   <div class="contact-field" id="country-row" hidden><span>COUNTRY</span><strong id="contact-country"></strong></div>
+   <div class="contact-event"><span>EVENT</span><strong id="contact-event-name"></strong><small id="contact-event-location"></small></div>
+  </section>
+  <a class="contact-save" id="save-contact" href="#" hidden>Save contact to phone <span aria-hidden="true">↓</span></a>
+  <p class="contact-help" id="contact-help">The contact file can be imported into your phone's address book. No CRM sign-in is required.</p>
+  <footer class="contact-footer">FUTURETECH EXPO <span>·</span> CONNECT BEYOND THE EVENT</footer>
+ </article>
+ <p class="contact-caption">SECURE ATTENDEE CONTACT CARD</p>
+</main>
+</body>
+</html>
