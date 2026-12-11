@@ -71,7 +71,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   const confirmed=rows.filter(r=>r.status==='Confirmed').length;
   const checkedIn=rows.filter(r=>r.status==='Checked in'||r.badge?.status==='Checked in').length;
   const issued=rows.filter(r=>r.badge?.status==='Issued').length;
-  const eligible=rows.filter(r=>r.status==='Confirmed'&&!r.badge?.status?.match(/^(Issued|Checked in)$/)).length;
+  const eligible=rows.filter(r=>['Confirmed','Checked in'].includes(r.status)&&!r.badge?.status?.match(/^(Issued|Checked in)$/)).length;
   return {event:{id:event.id,name:event.name,city:event.city||'',country:event.country||'',start:event.start||'',end:event.end||''},registrations:rows,batches,summary:{total:rows.length,confirmed,checkedIn,issued,eligible}};
  }
 
@@ -81,12 +81,12 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   const category=input?.category||'All';if(category!=='All'&&!CATEGORIES.has(category))fail(400,'Invalid attendee category');
   const requested=input?.registrationIds??[];if(!Array.isArray(requested)||requested.length>1000||requested.some(x=>!text(x,100)||!x)||new Set(requested).size!==requested.length)fail(400,'Select up to 1,000 unique registrations');
   return atomic(()=>{
-   let candidates=list('registrations').filter(r=>r.eventId===eventId&&r.status==='Confirmed'&&(category==='All'||r.category===category));
-   if(requested.length){const byId=new Map(candidates.map(r=>[r.id,r]));if(requested.some(id=>!byId.has(id)))fail(409,'Only confirmed registrations for this event can receive badges');candidates=requested.map(id=>byId.get(id));}
+   let candidates=list('registrations').filter(r=>r.eventId===eventId&&['Confirmed','Checked in'].includes(r.status)&&(category==='All'||r.category===category));
+   if(requested.length){const byId=new Map(candidates.map(r=>[r.id,r]));if(requested.some(id=>!byId.has(id)))fail(409,'Only confirmed or checked-in attendees for this event can receive contact QR codes');candidates=requested.map(id=>byId.get(id));}
    if(candidates.length>1000)fail(400,'Generate up to 1,000 badges per batch');
    const eligible=candidates.filter(r=>!activeFor(r.id));
    const skipped=candidates.length-eligible.length;
-   if(!eligible.length)fail(409,'No new badges to generate. Only confirmed registrations without an active badge are eligible.');
+   if(!eligible.length)fail(409,'No new contact QR codes to generate. Only confirmed or checked-in attendees without an active QR are eligible.');
    const stamp=now(),batchId=randomUUID();
    db.prepare('INSERT INTO attendee_badge_batches(id,event_id,category,created_by,created_at,badge_count) VALUES(?,?,?,?,?,?)').run(batchId,eventId,category,user.id,stamp,eligible.length);
    const insert=db.prepare("INSERT INTO attendee_badges(id,registration_id,event_id,batch_id,status,created_at) VALUES(?,?,?,?,'Issued',?)");
@@ -97,6 +97,55 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   });
  }
 
+
+ function vcardEscape(value){
+  return String(value??'').replace(/\\/g,'\\\\').replace(/\r\n|\n|\r/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
+ }
+function vcardName(value){
+  const parts=String(value||'Event attendee').trim().split(/\s+/).filter(Boolean);
+  if(parts.length<2)return ';'+vcardEscape(parts[0]||'Event attendee')+';;;';
+  const family=parts.pop(),given=parts.join(' ');
+  return vcardEscape(family)+';'+vcardEscape(given)+';;;';
+ }
+  function foldVcardLine(line){
+  const parts=[];let current='';
+  for(const ch of String(line)){
+   if(current&&Buffer.byteLength(current+ch,'utf8')>75){parts.push(current);current=' '+ch;}
+   else current+=ch;
+  }
+  parts.push(current);return parts.join('\r\n');
+ }
+ async function contactQrImage(user,id,brandId){
+  if(!manager(user))fail(403,'Only Admin or CEO can generate attendee contact QR codes');
+  const {badge,registration,event}=requireBadge(user,id,brandId);
+  if(badge.status==='Revoked')fail(410,'This attendee QR has been revoked');
+  if(!['Confirmed','Checked in'].includes(registration.status))fail(409,'Only confirmed attendees can have a contact QR');
+  const linked=registration.contactId?get('contacts',registration.contactId):null;
+  const linkedAllowed=linked&&(!linked.eventId||brandAllowed(linked.eventId,brandId));
+  const profile=linkedAllowed?linked:{};
+  const name=registration.name||profile.name||'Event attendee';
+  const email=registration.email||profile.email||'';
+  const phone=registration.phone||profile.phone||'';
+  const company=registration.company||profile.company||'';
+  const title=registration.title||profile.title||profile.jobTitle||'';
+  const website=profile.website||profile.linkedin||registration.website||'';
+  const category=registration.category||'Delegate';
+  const lines=[
+   'BEGIN:VCARD','VERSION:3.0','PRODID:-//FutureTech Expo//Attendee Contact QR//EN',
+   'FN:'+vcardEscape(name),'N:'+vcardName(name),
+   ...(company?['ORG:'+vcardEscape(company)]:[]),
+   ...(title?['TITLE:'+vcardEscape(title)]:[]),
+   ...(phone?['TEL;TYPE=CELL,VOICE:'+vcardEscape(phone)]:[]),
+   ...(email?['EMAIL;TYPE=INTERNET:'+vcardEscape(email)]:[]),
+   ...(website?['URL:'+vcardEscape(website)]:[]),
+   'NOTE:'+vcardEscape('FutureTech Expo · '+event.name+' · '+category),
+   'END:VCARD'
+  ];
+  const payload=lines.map(foldVcardLine).join('\r\n')+'\r\n';
+  if(Buffer.byteLength(payload,'utf8')>1400)fail(400,'The attendee contact details are too long for a reliable QR code. Shorten the contact fields and retry.');
+  const dataUrl=await qr.toDataURL(payload,{errorCorrectionLevel:'Q',margin:4,width:720});
+  return {id:badge.id,format:'vCard 3.0',dataUrl,attendee:attendeeView(registration),status:badge.status};
+ }
  async function qrImage(user,id,brandId,baseUrl){
   if(!manager(user))fail(403,'Only Admin or CEO can print attendee badges');
   const {badge,registration,event}=requireBadge(user,id,brandId);
@@ -187,5 +236,5 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
    return {ok:true,id,status:'Revoked'};
   });
  }
- return {overview,issue,qrImage,lookup,publicLookup,scan,revoke,exportData};
+ return {overview,issue,qrImage,contactQrImage,lookup,publicLookup,scan,revoke,exportData};
 }
