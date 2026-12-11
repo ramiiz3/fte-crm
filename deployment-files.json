@@ -71,6 +71,7 @@
   "profitability.mjs",
   "profitability.test.mjs",
   "public/app.js",
+  "public/attendee-qr-downloads.js",
   "public/check-in.css",
   "public/check-in.html",
   "public/check-in.js",
