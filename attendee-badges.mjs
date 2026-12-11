@@ -102,7 +102,7 @@ export function installAttendeeBadges(db,{get,list,recordsFor,manager,memberPerm
   return String(value??'').replace(/\\/g,'\\\\').replace(/\r\n|\n|\r/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
  }
 function vcardName(value){
-  const parts=String(value||'Event attendee').trim().split(/\\s+/).filter(Boolean);
+  const parts=String(value||'Event attendee').trim().split(/\s+/).filter(Boolean);
   if(parts.length<2)return ';'+vcardEscape(parts[0]||'Event attendee')+';;;';
   const family=parts.pop(),given=parts.join(' ');
   return vcardEscape(family)+';'+vcardEscape(given)+';;;';
