@@ -230,12 +230,12 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const owned = days===0 ? allOwned : allOwned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
     const active = owned.filter(t=>t.status!=="Done");
     const done = owned.filter(t=>t.status==="Done");
-    const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(new Date());
+    const today = localDay();
     const overdue = active.filter(t=>t.dueDate && t.dueDate<today);
     const createdRange = owned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
     const denominator = owned.length;
     const completion = denominator ? Math.round(done.length/denominator*100) : 0;
-    const todayDate = new Date(); todayDate.setHours(0,0,0,0);
+    const todayDate = new Date(localDay()+"T00:00:00.000Z");
     const weekAgo = new Date(todayDate.getTime()-6*86400000).toISOString().slice(0,10);
     const weekTasks = owned.filter(t=>t.createdAt.slice(0,10)>=weekAgo);
     const activity = Array.from({length:7},(_,i)=>{
@@ -291,7 +291,13 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       tx(()=>{
         db.prepare("UPDATE my_tracker_tasks SET assignee_id=?,brand_id=?,event_id=?,title=?,description=?,status=?,priority=?,start_date=?,due_date=?,updated_at=?,completed_at=? WHERE id=?")
           .run(value.assigneeId||null,value.brandId||null,value.eventId,value.title,value.description,value.status,value.priority,value.startDate,value.dueDate,now(),value.status==="Done"?(old.completed_at||now()):"",id);
-        if(value.assigneeId && value.assigneeId!==old.assignee_id) notify(value.assigneeId,u.id,id,"assigned","New task assigned to you: "+value.title);
+        if(value.assigneeId!==old.assignee_id){
+          if(old.assignee_id){
+            const activeEntry=db.prepare("SELECT * FROM my_tracker_time_entries WHERE task_id=? AND user_id=? AND ended_at=''").get(id,old.assignee_id);
+            if(activeEntry){const end=now(),seconds=Math.max(0,Math.round((Date.parse(end)-Date.parse(activeEntry.started_at))/1000));db.prepare("UPDATE my_tracker_time_entries SET ended_at=?,seconds=? WHERE id=?").run(end,seconds,activeEntry.id);}
+          }
+          if(value.assigneeId)notify(value.assigneeId,u.id,id,"assigned","New task assigned to you: "+value.title);
+        }
       });
       return {task:taskView(visibleTask(u,id,crmBrandId),u.id)};
     }
