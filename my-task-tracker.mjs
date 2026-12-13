@@ -12,7 +12,8 @@ const text = (value, label, max=5000, required=false) => {
 const date = (value, label) => {
   const v = text(value, label, 10);
   if (!v) return "";
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || new Date(v + "T00:00:00Z").toISOString().slice(0,10) !== v) {
+  const parsed = new Date(v + "T00:00:00.000Z");
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || !Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0,10) !== v) {
     throw Object.assign(new Error("Invalid " + label), {status:400});
   }
   return v;
@@ -136,7 +137,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
     if (!row) fail(404, "Task not found in your personal tracker");
     return row;
   };
-  const taskView = row => {
+  const taskView = (row, viewerId) => {
     const commentCount = db.prepare("SELECT COUNT(*) AS n FROM my_tracker_comments WHERE task_id=?").get(row.id).n;
     const timeSeconds = db.prepare("SELECT COALESCE(SUM(CASE WHEN ended_at='' THEN max(0,CAST((julianday('now')-julianday(started_at))*86400 AS INTEGER)) ELSE seconds END),0) AS n FROM my_tracker_time_entries WHERE task_id=?").get(row.id).n;
     return {
@@ -146,10 +147,9 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
       description:row.description, status:row.status, priority:row.priority,
       startDate:row.start_date, dueDate:row.due_date, sortOrder:row.sort_order,
       createdAt:row.created_at, updatedAt:row.updated_at, completedAt:row.completed_at,
-      commentCount, timeSeconds, access:row.owner_id===currentViewerId?"owner":"assignee"
+      commentCount, timeSeconds, access:row.owner_id===viewerId?"owner":"assignee"
     };
   };
-  let currentViewerId = "";
   const listTasks = u => {
     currentViewerId = u.id;
     const rows = db.prepare(`
@@ -159,7 +159,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
       ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,
         CASE WHEN t.due_date='' THEN 1 ELSE 0 END,t.due_date,t.updated_at DESC
     `).all(u.id,u.id);
-    return rows.map(row=>({...taskView(row),brandName:row.brand_name||""}));
+    return rows.map(row=>({...taskView(row,u.id),brandName:row.brand_name||""}));
   };
   const notify = (userId,actorId,taskId,kind,message) => {
     if (!userId || userId===actorId) return;
@@ -235,7 +235,6 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
     };
   };
   const bootstrap = (u,crmBrandId="",selectedEvent="") => {
-    currentViewerId=u.id;
     const tasks=listTasks(u);
     const brands=db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
       .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n}));
@@ -251,8 +250,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
   function handleTask(u,id,method,b,crmBrandId) {
     if(method==="GET") {
       const row=visibleTask(u,id);
-      currentViewerId=u.id;
-      return {task:taskView(row),comments:comments(u,id)};
+      return {task:taskView(row,u.id),comments:comments(u,id)};
     }
     if(method==="PUT") {
       const old=visibleTask(u,id);
@@ -261,7 +259,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
         if(keys.length!==1||keys[0]!=="status") fail(403,"Assigned teammates can only update task status; the owner manages task details");
         const status=activeStatus(b.status);
         tx(()=>{db.prepare("UPDATE my_tracker_tasks SET status=?,completed_at=?,updated_at=? WHERE id=?").run(status,status==="Done"?now():"",now(),id);notify(old.owner_id,u.id,id,"status","Task status updated by "+userName(u.id));});
-        return {task:taskView(visibleTask(u,id))};
+        return {task:taskView(visibleTask(u,id),u.id)};
       }
       const value=taskInput(u,b||{},old,crmBrandId);
       tx(()=>{
@@ -319,7 +317,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
             .run(taskId,u.id,value.assigneeId||null,value.brandId||null,value.eventId,value.title,value.description,value.status,value.priority,value.startDate,value.dueDate,time,time,value.status==="Done"?time:"");
           if(value.assigneeId) notify(value.assigneeId,u.id,taskId,"assigned","New task assigned to you: "+value.title);
         });
-        return {status:201,body:{task:taskView(db.prepare("SELECT * FROM my_tracker_tasks WHERE id=?").get(taskId))}};
+        return {status:201,body:{task:taskView(db.prepare("SELECT * FROM my_tracker_tasks WHERE id=?").get(taskId),u.id)}};
       }
       if(!id)fail(404,"Task not found");
       if(parts[2]==="comments") {
@@ -386,7 +384,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
         const b=await readBody(),title=text(b.title,"Objective",200,true),description=text(b.description,"Description",3000),period=text(b.period,"Period",60),progress=Number(b.progress||0);
         if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,"Progress must be between 0 and 100");
         const status=text(b.status||"On track","Status",40),dueDate=date(b.dueDate,"due date"),id=randomUUID(),time=now();
-        tx(()=>db.prepare("INSERT INTO my_tracker_okrs VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(id,u.id,title,description,period,progress,status,dueDate,time,time));
+        tx(()=>db.prepare("INSERT INTO my_tracker_okrs VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,u.id,title,description,period,progress,status,dueDate,time,time));
         return {status:201,body:{id,title,description,period,progress,status,dueDate,createdAt:time}};
       }
       const id=parts[1];if(!id)fail(404,"Objective not found");
