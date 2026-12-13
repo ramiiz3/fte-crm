@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 const STATUSES = ["To Do", "In Progress", "Review", "Done"];
 const PRIORITIES = ["Low", "Medium", "High", "Urgent"];
 const stamp = () => new Date().toISOString();
+const localDay = (value=new Date()) => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(value));
 const text = (value, label, max=5000, required=false) => {
   const valueText = String(value ?? "").trim();
   if (required && !valueText) throw Object.assign(new Error(label + " is required"), {status:400});
@@ -225,26 +226,26 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       .all(taskId).map(c=>({id:c.id,taskId:c.task_id,userId:c.user_id,userName:userName(c.user_id),body:c.body,createdAt:c.created_at}));
   };
   const analytics = (tasks,ownerId,days=30) => {
-    const cutoff = days===0 ? "0000-01-01" : new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+    const cutoff = days===0 ? "0000-01-01" : localDay(Date.now()-days*86400000);
     const allOwned = tasks.filter(t=>t.ownerId===ownerId);
-    const owned = days===0 ? allOwned : allOwned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
+    const owned = days===0 ? allOwned : allOwned.filter(t=>localDay(t.createdAt)>=cutoff);
     const active = owned.filter(t=>t.status!=="Done");
     const done = owned.filter(t=>t.status==="Done");
     const today = localDay();
     const overdue = active.filter(t=>t.dueDate && t.dueDate<today);
-    const createdRange = owned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
+    const createdRange = owned.filter(t=>localDay(t.createdAt)>=cutoff);
     const denominator = owned.length;
     const completion = denominator ? Math.round(done.length/denominator*100) : 0;
     const todayDate = new Date(localDay()+"T00:00:00.000Z");
     const weekAgo = new Date(todayDate.getTime()-6*86400000).toISOString().slice(0,10);
-    const weekTasks = owned.filter(t=>t.createdAt.slice(0,10)>=weekAgo);
+    const weekTasks = allOwned.filter(t=>localDay(t.createdAt)>=weekAgo);
     const activity = Array.from({length:7},(_,i)=>{
       const d=new Date(todayDate.getTime()-(6-i)*86400000).toISOString().slice(0,10);
-      return {date:d,label:new Date(d+"T00:00:00").toLocaleDateString("en-US",{weekday:"short"}),created:owned.filter(t=>t.createdAt.slice(0,10)===d).length,completed:done.filter(t=>t.completedAt&&t.completedAt.slice(0,10)===d).length};
+      return {date:d,label:new Date(d+"T00:00:00").toLocaleDateString("en-US",{weekday:"short"}),created:allOwned.filter(t=>localDay(t.createdAt)===d).length,completed:allOwned.filter(t=>t.status==="Done"&&t.completedAt&&localDay(t.completedAt)===d).length};
     });
     const heatmap = Array.from({length:90},(_,i)=>{
       const d=new Date(todayDate.getTime()-(89-i)*86400000).toISOString().slice(0,10);
-      return {date:d,count:owned.filter(t=>t.createdAt.slice(0,10)===d||t.completedAt?.slice(0,10)===d).length};
+      return {date:d,count:allOwned.filter(t=>localDay(t.createdAt)===d||t.completedAt&&localDay(t.completedAt)===d).length};
     });
     const seconds = db.prepare("SELECT COALESCE(SUM(CASE WHEN e.ended_at='' THEN max(0,CAST((julianday('now')-julianday(e.started_at))*86400 AS INTEGER)) ELSE e.seconds END),0) AS n FROM my_tracker_time_entries e JOIN my_tracker_tasks t ON t.id=e.task_id WHERE t.owner_id=? AND e.started_at>=?").get(ownerId,cutoff+"T00:00:00.000Z").n;
     return {
