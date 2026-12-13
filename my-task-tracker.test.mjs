@@ -23,7 +23,7 @@ function fixture(){
  const active=new Set(['owner','assignee','outsider','other-admin']);
  const tracker=installMyTaskTracker(db,{
   isActiveUser:id=>active.has(id),
-  canOwnTracker:u=>u.id==='owner',
+  canOwnTracker:u=>u.role==='Admin',
   canAccessEvent:(u,id,brand)=>id==='event-1'&&brand==='fte'&&(u.role==='Admin'||u.id==='assignee'||u.id==='owner')
  });
  const users={owner:{id:'owner',name:'Owner',role:'Admin'},assignee:{id:'assignee',name:'Assignee',role:'Member'},outsider:{id:'outsider',name:'Outsider',role:'Member'},admin:{id:'other-admin',name:'Second Admin',role:'Admin'},'other-admin':{id:'other-admin',name:'Second Admin',role:'Admin'}};
@@ -147,12 +147,29 @@ test('tracker rejects invalid dates, invalid priorities, oversized attachments a
  }finally{h.db.close();}
 });
 
-test('only the configured tracker owner can create personal workspaces and other admins see no private data',async()=>{
+test('each CRM admin can manage a separate private tracker while teammates remain restricted',async()=>{
  const h=fixture();try{
-  assert.equal((await h.call('other-admin','brands','POST',{name:'Other admin workspace'})).status,403);
-  assert.equal((await h.call('other-admin','','GET')).body.canManageTracker,false);
-  const brand=await unwrap(h.call('owner','brands','POST',{name:'Private brand'}));
-  assert.equal((await h.call('other-admin','brands/'+brand.id,'PUT',{name:'Changed'})).status,404);
+  const adminBrand=await unwrap(h.call('other-admin','brands','POST',{name:'Second admin workspace'}));
+  const adminTask=await unwrap(h.call('other-admin','tasks','POST',{title:'Second admin private task',brandId:adminBrand.id}));
+  const adminState=await unwrap(h.call('other-admin','','GET'));
+  assert.equal(adminState.canManageTracker,true);
+  assert.equal(adminState.brands.length,1);
+  assert.equal(adminState.brands[0].id,adminBrand.id);
+  assert.equal(adminState.tasks.length,1);
+  assert.equal(adminState.tasks[0].id,adminTask.task.id);
+
+  const ownerBrand=await unwrap(h.call('owner','brands','POST',{name:'Primary admin workspace'}));
+  const ownerTask=await unwrap(h.call('owner','tasks','POST',{title:'Primary admin private task',brandId:ownerBrand.id}));
+  const ownerState=await unwrap(h.call('owner','','GET'));
+  assert.equal(ownerState.canManageTracker,true);
+  assert.equal(ownerState.brands.length,1);
+  assert.equal(ownerState.brands[0].id,ownerBrand.id);
+  assert.equal(ownerState.tasks.length,1);
+  assert.equal(ownerState.tasks[0].id,ownerTask.task.id);
+
+  assert.equal((await h.call('other-admin','brands/'+ownerBrand.id,'PUT',{name:'Changed'})).status,404);
+  assert.equal((await h.call('owner','brands/'+adminBrand.id,'PUT',{name:'Changed'})).status,404);
+  assert.equal((await h.call('assignee','','GET')).body.canManageTracker,false);
  }finally{h.db.close();}
 });
 
