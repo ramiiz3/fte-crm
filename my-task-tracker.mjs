@@ -151,7 +151,6 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     };
   };
   const listTasks = u => {
-    currentViewerId = u.id;
     const rows = db.prepare(`
       SELECT t.*,b.name AS brand_name FROM my_tracker_tasks t
       LEFT JOIN my_tracker_brands b ON b.id=t.brand_id
