@@ -209,8 +209,8 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const eventId = ensureEvent(u,input.eventId ?? old?.event_id ?? "",crmBrandId);
     const assigneeId = input.assigneeId === undefined ? (old?.assignee_id||"") : text(input.assigneeId,"Assignee",100);
     if (assigneeId) {
-      checkActive(assigneeId);
-      if (eventId && !canAccessEvent({id:assigneeId},eventId,crmBrandId)) fail(400,"The selected teammate does not have access to this event");
+      const assignee=checkActive(assigneeId);
+      if (eventId && !canAccessEvent(assignee,eventId,crmBrandId)) fail(400,"The selected teammate does not have access to this event");
     }
     return {title,description,status,priority,startDate,dueDate,brandId,eventId,assigneeId};
   };
@@ -246,7 +246,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       const d=new Date(todayDate.getTime()-(89-i)*86400000).toISOString().slice(0,10);
       return {date:d,count:owned.filter(t=>t.createdAt.slice(0,10)===d||t.completedAt?.slice(0,10)===d).length};
     });
-    const seconds = db.prepare("SELECT COALESCE(SUM(e.seconds),0) AS n FROM my_tracker_time_entries e JOIN my_tracker_tasks t ON t.id=e.task_id WHERE t.owner_id=? AND e.ended_at<>'' AND e.started_at>=?").get(ownerId,cutoff+"T00:00:00.000Z").n;
+    const seconds = db.prepare("SELECT COALESCE(SUM(CASE WHEN e.ended_at='' THEN max(0,CAST((julianday('now')-julianday(e.started_at))*86400 AS INTEGER)) ELSE e.seconds END),0) AS n FROM my_tracker_time_entries e JOIN my_tracker_tasks t ON t.id=e.task_id WHERE t.owner_id=? AND e.started_at>=?").get(ownerId,cutoff+"T00:00:00.000Z").n;
     return {
       total:owned.length,toDo:active.filter(t=>t.status==="To Do").length,
       inProgress:active.filter(t=>t.status==="In Progress").length,
@@ -492,7 +492,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     if(parts[0]==="posts") {
       if(parts.length===1&&method==="POST") {
         requireOwner();
-        const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",3_000_000);
+        const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",1_500_000);
         if(imageDataUrl && !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))fail(400,"Use a PNG, JPEG or WebP image");
         const id=randomUUID(),time=now();tx(()=>db.prepare("INSERT INTO my_tracker_posts VALUES(?,?,?,?,?)").run(id,u.id,body,imageDataUrl,time));
         return {status:201,body:{id,body,imageDataUrl,createdAt:time}};
