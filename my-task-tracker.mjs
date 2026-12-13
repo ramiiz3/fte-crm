@@ -243,7 +243,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     const tasks=listTasks(u,crmBrandId);
     const brands=db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
       .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n}));
-    const team=db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id));
+    const team=db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id)&&(!selectedEvent||canAccessEvent(x,selectedEvent,crmBrandId)));
     const kpis=db.prepare("SELECT * FROM my_tracker_kpis WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(k=>({id:k.id,name:k.name,unit:k.unit,target:k.target,current:k.current,period:k.period,createdAt:k.created_at}));
     const okrs=db.prepare("SELECT * FROM my_tracker_okrs WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(o=>({id:o.id,title:o.title,description:o.description,period:o.period,progress:o.progress,status:o.status,dueDate:o.due_date,createdAt:o.created_at}));
     const posts=db.prepare("SELECT * FROM my_tracker_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 30").all(u.id).map(p=>({id:p.id,body:p.body,imageDataUrl:p.image_data_url,createdAt:p.created_at}));
@@ -255,7 +255,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
   function handleTask(u,id,method,b,crmBrandId) {
     if(method==="GET") {
       const row=visibleTask(u,id,crmBrandId);
-      return {task:taskView(row,u.id),comments:comments(u,id)};
+      return {task:taskView(row,u.id),comments:comments(u,id,crmBrandId)};
     }
     if(method==="PUT") {
       const old=visibleTask(u,id,crmBrandId);
@@ -272,7 +272,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
           .run(value.assigneeId||null,value.brandId||null,value.eventId,value.title,value.description,value.status,value.priority,value.startDate,value.dueDate,now(),value.status==="Done"?(old.completed_at||now()):"",id);
         if(value.assigneeId && value.assigneeId!==old.assignee_id) notify(value.assigneeId,u.id,id,"assigned","New task assigned to you: "+value.title);
       });
-      return {task:taskView(visibleTask(u,id))};
+      return {task:taskView(visibleTask(u,id,crmBrandId),u.id)};
     }
     if(method==="DELETE") {
       ownerTask(u,id);
