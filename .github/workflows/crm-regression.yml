@@ -2,6 +2,8 @@ name: CRM regression tests
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
