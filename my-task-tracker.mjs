@@ -241,17 +241,18 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
   };
   const bootstrap = (u,crmBrandId="",selectedEvent="") => {
     const tasks=listTasks(u,crmBrandId);
-    const brands=db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
-      .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n}));
-    const team=db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id)&&(!selectedEvent||canAccessEvent(x,selectedEvent,crmBrandId)));
-    const kpis=db.prepare("SELECT * FROM my_tracker_kpis WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(k=>({id:k.id,name:k.name,unit:k.unit,target:k.target,current:k.current,period:k.period,createdAt:k.created_at}));
-    const okrs=db.prepare("SELECT * FROM my_tracker_okrs WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(o=>({id:o.id,title:o.title,description:o.description,period:o.period,progress:o.progress,status:o.status,dueDate:o.due_date,createdAt:o.created_at}));
-    const posts=db.prepare("SELECT * FROM my_tracker_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 30").all(u.id).map(p=>({id:p.id,body:p.body,imageDataUrl:p.image_data_url,createdAt:p.created_at}));
+    const ownerAccess=canOwnTracker(u);
+    const brands=ownerAccess?db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
+      .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n})):[];
+    const team=ownerAccess?db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id)&&(!selectedEvent||canAccessEvent(x,selectedEvent,crmBrandId))):[];
+    const kpis=ownerAccess?db.prepare("SELECT * FROM my_tracker_kpis WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(k=>({id:k.id,name:k.name,unit:k.unit,target:k.target,current:k.current,period:k.period,createdAt:k.created_at})):[];
+    const okrs=ownerAccess?db.prepare("SELECT * FROM my_tracker_okrs WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(o=>({id:o.id,title:o.title,description:o.description,period:o.period,progress:o.progress,status:o.status,dueDate:o.due_date,createdAt:o.created_at})):[];
+    const posts=ownerAccess?db.prepare("SELECT * FROM my_tracker_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 30").all(u.id).map(p=>({id:p.id,body:p.body,imageDataUrl:p.image_data_url,createdAt:p.created_at})):[];
     const notifications=db.prepare("SELECT n.*,u.name AS actor_name,t.owner_id AS task_owner_id,t.assignee_id AS task_assignee_id,t.event_id AS task_event_id FROM my_tracker_notifications n LEFT JOIN users u ON u.id=n.actor_id LEFT JOIN my_tracker_tasks t ON t.id=n.task_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 100").all(u.id)
       .filter(n=>!n.task_id || (n.task_owner_id===u.id || n.task_assignee_id===u.id) && (!n.task_event_id || canAccessEvent(u,n.task_event_id,crmBrandId)))
       .slice(0,50).map(n=>({id:n.id,taskId:n.task_id||"",kind:n.kind,message:n.message,actorName:n.actor_name||"CRM",createdAt:n.created_at,read:!!n.read_at}));
     const own=tasks.filter(t=>t.ownerId===u.id);
-    return {tasks,brands,team,kpis,okrs,posts,notifications,summary:analytics(own,u.id,30),crmBrandId,selectedEvent,viewerId:u.id,viewerName:u.name};
+    return {tasks,brands,team,kpis,okrs,posts,notifications,summary:ownerAccess?analytics(own,u.id,30):analytics([],u.id,30),crmBrandId,selectedEvent,viewerId:u.id,viewerName:u.name,canManageTracker:ownerAccess};
   };
 
   function handleTask(u,id,method,b,crmBrandId) {
