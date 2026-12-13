@@ -22,7 +22,7 @@ const fail = (status, message) => { throw Object.assign(new Error(message), {sta
 const activeStatus = (status) => STATUSES.includes(status) ? status : fail(400, "Invalid task status");
 const activePriority = (priority) => PRIORITIES.includes(priority) ? priority : fail(400, "Invalid task priority");
 
-export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp} = {}) {
+export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEvent = () => true, now = stamp} = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS my_tracker_brands(
       id TEXT PRIMARY KEY,
@@ -166,10 +166,11 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
     db.prepare("INSERT INTO my_tracker_notifications(id,user_id,actor_id,task_id,kind,message,created_at) VALUES(?,?,?,?,?,?,?)")
       .run(randomUUID(),userId,actorId,taskId,kind,message,now());
   };
-  const ensureEvent = (eventId, crmBrandId) => {
+  const ensureEvent = (u, eventId, crmBrandId) => {
     if (!eventId) return "";
     const exists = db.prepare("SELECT id FROM records WHERE id=? AND kind='events'").get(eventId);
     if (!exists) fail(400,"Select a valid CRM event");
+    if (!canAccessEvent(u,eventId,crmBrandId)) fail(403,"You do not have access to the selected event");
     const hasV5 = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v5_events'").get();
     if (hasV5) {
       const row = db.prepare("SELECT brand_id FROM v5_events WHERE id=?").get(eventId);
@@ -192,9 +193,12 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, now = stamp
     const dueDate = date(input.dueDate ?? old?.due_date ?? "","due date");
     if (startDate && dueDate && dueDate < startDate) fail(400,"Due date cannot be before the start date");
     const brandId = ensureBrand(u,input.brandId ?? old?.brand_id ?? "");
-    const eventId = ensureEvent(input.eventId ?? old?.event_id ?? "",crmBrandId);
+    const eventId = ensureEvent(u,input.eventId ?? old?.event_id ?? "",crmBrandId);
     const assigneeId = input.assigneeId === undefined ? (old?.assignee_id||"") : text(input.assigneeId,"Assignee",100);
-    if (assigneeId) checkActive(assigneeId);
+    if (assigneeId) {
+      checkActive(assigneeId);
+      if (eventId && !canAccessEvent({id:assigneeId},eventId,crmBrandId)) fail(400,"The selected teammate does not have access to this event");
+    }
     return {title,description,status,priority,startDate,dueDate,brandId,eventId,assigneeId};
   };
   const comments = (u,taskId) => {
