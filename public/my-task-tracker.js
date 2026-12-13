@@ -24,7 +24,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   const user=context.user||{};
   let data,tab="home",view="grid",statusFilter="All",search="",calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1),selectedDay="";
   let showNotifications=false,taskOverlay=null,brandOverlay=false,kpiOverlay=false,okrOverlay=false;
-  let currentTask=null,comments=[],activeTimer=null,postImage="";
+  let currentTask=null,comments=[],taskAttachments=[],activeTimer=null,postImage="";
   const req=async(path,method="GET",body)=>api("my-task-tracker"+(path?"/"+path:""),method,body);
   const ownTasks=()=>data.tasks.filter(t=>t.ownerId===data.viewerId);
   const visibleTasks=()=>data.tasks.filter(t=>{
@@ -89,6 +89,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
     <p class="mtt-detail-desc">${h(t.description||"No description added.")}</p>
     <div class="mtt-detail-grid"><div><small>Created by</small><strong>${h(t.ownerName)}</strong></div><div><small>Assigned to</small><strong>${h(t.assigneeName||"Personal task")}</strong></div><div><small>Workspace</small><strong>${h(t.brandName||"None")}</strong></div><div><small>Time logged</small><strong>${h(formatDuration(t.timeSeconds))}</strong></div></div>
     <div class="mtt-detail-actions">${t.access==="owner"?button("Edit task","edit-task","mtt-secondary",t.id):""}${button(activeTimer?.taskId===t.id?"Stop timer":"Start timer",activeTimer?.taskId===t.id?"stop-timer":"start-timer",activeTimer?.taskId===t.id?"mtt-primary":"mtt-secondary",t.id)}${button("Next status","next-status","mtt-secondary",t.id)}</div>
+    <div class="mtt-attachments"><div class="mtt-section-heading"><h4>Attachments · ${taskAttachments.length}</h4><label class="mtt-file">＋ Add file<input type="file" id="mtt-task-file" accept="image/png,image/jpeg,image/webp,application/pdf"></label></div><div class="mtt-attachment-list">${taskAttachments.map(a=>`<div class="mtt-attachment"><a href="${h(a.dataUrl)}" download="${h(a.fileName)}" target="_blank" rel="noopener">${h(a.fileName)}</a><small>${h((a.sizeBytes/1024).toFixed(0))} KB · ${h(a.uploaderName)}</small>${(t.access==="owner"||a.uploaderId===data.viewerId)?button("Remove","delete-attachment","mtt-link",a.id):""}</div>`).join("")||'<div class="mtt-empty-line">No attachments yet.</div>'}</div></div>
     <div class="mtt-comments"><h4>Comments · ${comments.length}</h4><div class="mtt-comment-list">${comments.map(c=>`<div class="mtt-comment"><strong>${h(c.userName)}</strong><small>${h(new Date(c.createdAt).toLocaleString())}</small><p>${h(c.body)}</p></div>`).join("")||'<div class="mtt-empty-line">No comments yet.</div>'}</div><form id="mtt-comment-form"><textarea name="body" rows="2" maxlength="3000" required placeholder="Write a comment…"></textarea><button class="mtt-btn mtt-primary">Add comment</button></form></div>
     </section></div>`;
   };
@@ -142,13 +143,15 @@ export async function renderMyTaskTracker(root,api,context={}) {
   let execTab="kpis";
   const render=()=>{
     if(controller.signal.aborted)return;
+    const tabs=data.canManageTracker?[["home","Home"],["tasks","Tasks"],["brands","Brands"],["stats","Stats"],["executive","Executive"]]:[["tasks","Assigned tasks"]];
+    if(!data.canManageTracker)tab="tasks";
     root.innerHTML=`<div class="mtt-app">
       <header class="mtt-topbar"><div><div class="mtt-wordmark">My Task Tracker</div><small>Personal productivity workspace</small></div><div class="mtt-top-actions"><button data-mtt="toggle-notifications" aria-label="Notifications">♧<i>${data.notifications.filter(n=>!n.read).length||""}</i></button><span class="mtt-user-avatar">${h((data.viewerName||"R").slice(0,1).toUpperCase())}</span></div></header>
-      <nav class="mtt-tabs">${[["home","Home"],["tasks","Tasks"],["brands","Brands"],["stats","Stats"],["executive","Executive"]].map(([id,label])=>`<button data-mtt="tab" data-tab="${id}" class="${tab===id?"active":""}">${icon(id)} <span>${label}</span></button>`).join("")}</nav>
-      <main class="mtt-main">${tab==="home"?home():tab==="tasks"?taskPage():tab==="brands"?brandsPage():tab==="stats"?statsPage():executivePage()}</main>
+      <nav class="mtt-tabs">${tabs.map(([id,label])=>`<button data-mtt="tab" data-tab="${id}" class="${tab===id?"active":""}">${icon(id)} <span>${label}</span></button>`).join("")}</nav>
+      <main class="mtt-main">${tab==="home"&&data.canManageTracker?home():tab==="tasks"?taskPage():tab==="brands"&&data.canManageTracker?brandsPage():tab==="stats"&&data.canManageTracker?statsPage():tab==="executive"&&data.canManageTracker?executivePage():taskPage()}</main>
       ${showNotifications?`<div class="mtt-notice-pop"><div class="mtt-panel-head"><strong>Notifications</strong>${button("×","toggle-notifications","mtt-link")}</div>${data.notifications.map(n=>`<button class="mtt-notice ${n.read?"":"unread"}" data-mtt="read-notice" data-id="${h(n.id)}" data-task="${h(n.taskId)}"><strong>${h(n.message)}</strong><small>${h(n.actorName)} · ${h(new Date(n.createdAt).toLocaleString())}</small></button>`).join("")||'<p class="mtt-empty-line">No notifications.</p>'}</div>`:""}
       ${taskOverlay?taskForm(taskOverlay):brandOverlay?brandForm(brandOverlay===true?{}:brandOverlay):kpiOverlay?goalForm("kpi",kpiOverlay===true?{}:kpiOverlay):okrOverlay?goalForm("okr",okrOverlay===true?{}:okrOverlay):currentTask?taskDetailHtml():""}
-      <button type="button" class="mtt-fab" data-mtt="new-task" aria-label="Create task">+</button>
+      ${data.canManageTracker?'<button type="button" class="mtt-fab" data-mtt="new-task" aria-label="Create task">+</button>':""}
     </div>`;
     const searchBox=root.querySelector("#mtt-search");
     if(searchBox)searchBox.addEventListener("input",e=>{search=e.target.value;});
@@ -175,6 +178,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
         else if(action==="open-task"){await taskDetail(id);}
         else if(action==="close-overlay"){taskOverlay=null;brandOverlay=false;kpiOverlay=false;okrOverlay=false;render();}
         else if(action==="close-detail"){currentTask=null;render();}
+        else if(action==="delete-attachment"&&currentTask){await req("tasks/"+currentTask.id+"/attachments/"+id,"DELETE");await taskDetail(currentTask.id);}
         else if(action==="next-status"){await changeStatus(id);}
         else if(action==="delete-task"){if(!confirm("Permanently delete this personal tracker task?"))return;await req("tasks/"+id,"DELETE");closeOverlays();await refresh();}
         else if(action==="new-brand"){brandOverlay=true;render();}
@@ -235,6 +239,10 @@ export async function renderMyTaskTracker(root,api,context={}) {
       if(e.target.id==="mtt-post-image"&&e.target.files?.[0]){
         const file=e.target.files[0];if(file.size>2_000_000){alert("Choose an image smaller than 2 MB.");e.target.value="";return;}
         const reader=new FileReader();reader.onload=()=>{postImage=String(reader.result||"");const label=root.querySelector("#mtt-image-name");if(label)label.textContent=file.name;};reader.readAsDataURL(file);
+      }
+      if(e.target.id==="mtt-task-file"&&e.target.files?.[0]&&currentTask){
+        const file=e.target.files[0];if(file.size>2_000_000){alert("Choose a file smaller than 2 MB.");e.target.value="";return;}
+        const reader=new FileReader();reader.onload=async()=>{try{await req("tasks/"+currentTask.id+"/attachments","POST",{fileName:file.name,mimeType:file.type,dataUrl:String(reader.result||"")});await taskDetail(currentTask.id);}catch(err){alert(err.message);}};reader.readAsDataURL(file);
       }
     },{signal:controller.signal});
     root.addEventListener("input",e=>{if(e.target.id==="mtt-search"){search=e.target.value;const pos=e.target.selectionStart;const tasks=root.querySelector(".mtt-task-grid,.mtt-board");if(tasks){const filtered=visibleTasks();tasks.innerHTML=view==="board"?statuses.map(s=>`<section class="mtt-board-col"><div class="mtt-board-title">${h(s)}</div>${filtered.filter(t=>t.status===s).map(taskCard).join("")}</section>`).join(""):filtered.map(taskCard).join("");} }},{signal:controller.signal});
