@@ -29,6 +29,7 @@ import {MAX_AUDIENCE,fingerprint,installStudio,dailyLimit,approvedToday,queueRow
 import {config as marketingConfig,brevo,createDraft,sendCampaignTest,missingBrevoSettings,resolveCampaignAddress} from './marketing.mjs';
 import {isSmtp,smtpSettings,installSmtpMarketing,smtpStatus,smtpTestValid,smtpBulkReady,sendSmtpTest,registerSmtpCampaign,smtpCampaign,smtpReports,makeSmtpWorker,unsubscribeEmail,applyUnsubscribe} from './smtp-marketing.mjs';
 import {installAttendeeBadges} from './attendee-badges.mjs';
+import {installMyTaskTracker} from './my-task-tracker.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,scryptSync,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -320,7 +321,7 @@ const security=installSecurity(db,dataDir);
 const backupTick=()=>{try{security.daily();db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());}catch(e){console.error('Backup maintenance failed:',e.message);}};if(!deployment.production){backupTick();const backupTimer=setInterval(backupTick,60000);backupTimer.unref();}
 let cronBusy=false;async function runCron(){if(cronBusy)return {state:'busy'};cronBusy=true;try{scanRules();backupTick();if(hostedV5){for(const b of db.prepare('SELECT id FROM v5_brands').all()){const box=brandInboxes.get(b.id);if(box.status().configured)try{await box.sync();}catch{console.error('Brand mailbox sync failed; follow-ups for that brand are paused.');}}}else if(mailbox)try{await inbox.sync();}catch{console.error('Mailbox sync failed; reply-dependent follow-ups paused. Ordinary campaigns continue.');}if(deployment.outbound){if(hostedV5||inboxFresh())sequences.tick();if(mailConfigured()&&!hostedV5)await worker();await transactional.tick();await smtpWorker();}return {state:'completed'};}finally{cronBusy=false;}}
 const aiLast=new Map();let aiBusy=false;
-const files={'/attendee-qr-downloads.js':['attendee-qr-downloads.js','text/javascript; charset=utf-8'],'/edition-theme.js':['edition-theme.js','text/javascript; charset=utf-8'],'/fte-bengaluru.png':['fte-bengaluru.png','image/png'],'/fte-riyadh.png':['fte-riyadh.png','image/png'],'/fte-dubai.png':['fte-dubai.png','image/png'],'/gxe-brand.png':['gxe-brand.png','image/png'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json; charset=utf-8'],'/pwa.js':['pwa.js','text/javascript; charset=utf-8'],'/sw.js':['sw.js','text/javascript; charset=utf-8'],'/pwa-192.png':['pwa-192.png','image/png'],'/pwa-512.png':['pwa-512.png','image/png'],'/pwa-maskable-512.png':['pwa-maskable-512.png','image/png'],'/invoice-print.js':['invoice-print.js','text/javascript; charset=utf-8'],'/intelligence.js':['intelligence.js','text/javascript; charset=utf-8'],'/team.js':['team.js','text/javascript; charset=utf-8'],'/sales.js':['sales.js','text/javascript; charset=utf-8'],'/importer.js':['importer.js','text/javascript; charset=utf-8'],'/check-in':['check-in.html','text/html; charset=utf-8'],'/check-in.js':['check-in.js','text/javascript; charset=utf-8'],'/check-in.css':['check-in.css','text/css; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml'],'/fte-logo.png':['fte-logo.png','image/png'],'/fte-logo-light.png':['fte-logo-light.png','image/png'],'/fte-logo-original.png':['fte-logo-original.png','image/png'],'/fte-icon.png':['fte-icon.png','image/png']};
+const files={'/my-task-tracker.js':['my-task-tracker.js','text/javascript; charset=utf-8'],'/my-task-tracker.css':['my-task-tracker.css','text/css; charset=utf-8'],'/attendee-qr-downloads.js':['attendee-qr-downloads.js','text/javascript; charset=utf-8'],'/edition-theme.js':['edition-theme.js','text/javascript; charset=utf-8'],'/fte-bengaluru.png':['fte-bengaluru.png','image/png'],'/fte-riyadh.png':['fte-riyadh.png','image/png'],'/fte-dubai.png':['fte-dubai.png','image/png'],'/gxe-brand.png':['gxe-brand.png','image/png'],'/manifest.webmanifest':['manifest.webmanifest','application/manifest+json; charset=utf-8'],'/pwa.js':['pwa.js','text/javascript; charset=utf-8'],'/sw.js':['sw.js','text/javascript; charset=utf-8'],'/pwa-192.png':['pwa-192.png','image/png'],'/pwa-512.png':['pwa-512.png','image/png'],'/pwa-maskable-512.png':['pwa-maskable-512.png','image/png'],'/invoice-print.js':['invoice-print.js','text/javascript; charset=utf-8'],'/intelligence.js':['intelligence.js','text/javascript; charset=utf-8'],'/team.js':['team.js','text/javascript; charset=utf-8'],'/sales.js':['sales.js','text/javascript; charset=utf-8'],'/importer.js':['importer.js','text/javascript; charset=utf-8'],'/check-in':['check-in.html','text/html; charset=utf-8'],'/check-in.js':['check-in.js','text/javascript; charset=utf-8'],'/check-in.css':['check-in.css','text/css; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/favicon.svg':['favicon.svg','image/svg+xml'],'/fte-logo.png':['fte-logo.png','image/png'],'/fte-logo-light.png':['fte-logo-light.png','image/png'],'/fte-logo-original.png':['fte-logo-original.png','image/png'],'/fte-icon.png':['fte-icon.png','image/png']};
 releaseStartup();
 let closing=false,inFlight=0;
 let pushBusy=false,lastPushScan=0;const pushTimer=hostedV5?setInterval(async()=>{if(closing||pushBusy||(!push.pending()&&Date.now()-lastPushScan<60000))return;pushBusy=true;inFlight++;let release=()=>{};try{release=await hostedGate(dataDir,1000);if(!closing){if(Date.now()-lastPushScan>=60000){atomic(scanPushReminders);lastPushScan=Date.now();}await push.dispatch();}}catch{/* retry on the next tick; never log private endpoints */}finally{release();inFlight--;pushBusy=false;}},5000):null;pushTimer?.unref();
@@ -330,6 +331,16 @@ const attendeeBadges=installAttendeeBadges(db,{
  brandAllowed:(eventId,brandId)=>{const actual=brandOfEvent(eventId)||DEFAULT_BRAND;return actual===(brandId||DEFAULT_BRAND);},
  brandName:id=>brandRow(id)?.name||''
 });
+const myTaskTracker=installMyTaskTracker(db,{
+ isActiveUser:id=>active({id}),
+ canOwnTracker:u=>{const owner=db.prepare("SELECT id FROM users WHERE role='Admin' ORDER BY created,id LIMIT 1").get()?.id||"";return !!owner&&u.id===owner;},
+ canAccessEvent:(who,eventId)=>{
+  if(!get('events',eventId))return false;
+  if(editionDev||hostedV5)return who.role==='Admin'||grantIds(who).has(eventId);
+  return true;
+ }
+});
+
 const server=http.createServer(async(req,res)=>{inFlight++;let releaseOperation=()=>{};let auditActor='anonymous';let auditRoute='';res.once('finish',()=>{if(auditRoute)try{security.audit(auditActor,req.method,auditRoute,res.statusCode)}catch(e){console.error('Audit write failed:',e.message)}});try{res.setHeader('X-Content-Type-Options','nosniff');if(deployment.production){res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('Cache-Control','no-store');}res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https:; frame-src 'self' about:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");const url=new URL(req.url,'http://localhost'),path=url.pathname,m=req.method;if(path==='/api/marketing/unsubscribe'){
  if(!['GET','POST'].includes(m))fail(405,'Method not allowed');
  const token=url.searchParams.get('t')||'';if(m==='POST'&&deployment.production)releaseOperation=await hostedGate(dataDir);
@@ -367,7 +378,8 @@ if(path.startsWith('/api/attendee-badges')){
  fail(404,'Unknown attendee badge action');
 }
 // A fail-closed workspace API boundary. Do not rely on hidden UI controls.
-if(editionDev&&u.role!=='Admin'){
+const trackerPath=path==='/api/my-task-tracker'||path.startsWith('/api/my-task-tracker/');
+if(editionDev&&u.role!=='Admin'&&!trackerPath){
  const read=['/api/bootstrap','/api/v5/brands','/api/v5/meeting-access',...(u.role==='Member'?['/api/calendar/meetings']:[])];
  const write=['/api/logout','/api/security/password','/api/notices/seen','/api/v5/member-update','/api/v5/member-create','/api/v5/member-import','/api/v5/member-sheet','/api/v5/member-deal',...(u.role==='Member'?['/api/calendar/meetings']:[])];
  if(!(m==='GET'&&read.includes(path)||m==='POST'&&write.includes(path))){auditRoute=path.slice(5).split('/').slice(0,2).map(x=>/^(?:v5|[a-z-]{1,40})$/.test(x)?x:':id').join('/');fail(403,'Administrator access required');}
@@ -509,7 +521,8 @@ if(editionDev&&path==='/api/v5/event-team'&&m==='POST'){
  }));
 }
 if(editionDev&&path==='/api/v5/event-access'){admin(u);if(m==='GET')return send(res,{grants:db.prepare('SELECT user_id,event_id FROM v5_event_access').all(),events:db.prepare('SELECT e.id,e.name,e.brand_id,b.name AS brand_name FROM v5_events e JOIN v5_brands b ON b.id=e.brand_id ORDER BY b.name,e.name').all()});if(m==='POST'){const b=await body(req),target=db.prepare('SELECT * FROM users WHERE id=?').get(b.userId);if(!target||!active(target)||target.role==='Admin'||!Array.isArray(b.eventIds)||b.eventIds.length>1000||b.eventIds.some(id=>typeof id!=='string'||!brandOfEvent(id)||!id))fail(400,'Invalid employee or event selection');return send(res,atomic(()=>{db.prepare('DELETE FROM v5_event_access WHERE user_id=?').run(target.id);for(const id of new Set(b.eventIds))db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run(target.id,id);return {ok:true};}));}}
-enforceRoute(u,path,m);
+if(!trackerPath)enforceRoute(u,path,m);
+if(trackerPath){const result=await myTaskTracker.handle(u,path,m,()=>body(req,3_100_000),{crmBrandId:String(req.headers['x-crm-brand']||DEFAULT_BRAND),selectedEvent:String(req.headers['x-crm-edition']||'')});return send(res,result.body,result.status||200);}
 if(hostedV5&&path.startsWith('/api/marketing/')&&!['/api/marketing/audience','/api/marketing/send-test','/api/marketing/schedule','/api/marketing/cancel','/api/marketing/batches','/api/marketing/report','/api/marketing/status'].includes(path))fail(409,'Use the brand email directory and SMTP campaign tools in CRM 5');
 if(hostedV5&&path==='/api/security/test-reset')fail(409,'Workspace reset is disabled in CRM 5');
 if(hostedV5&&path.startsWith('/api/marketing/')&&m==='POST'&&path!=='/api/marketing/audience'){const b=await body(req);const c=get('campaigns',b.id);if(!c||(c.brandId||DEFAULT_BRAND)!==v5Brand(u,req.headers['x-crm-brand']||DEFAULT_BRAND).id)fail(404,'Campaign not found in brand');if(['send-test','schedule'].some(x=>path.endsWith('/'+x))&&(b.deliveryProvider||c.deliveryProvider)!=='Hostinger SMTP')fail(409,'Use Hostinger SMTP for CRM 5 campaigns');req.crm5ParsedBody=b;}
