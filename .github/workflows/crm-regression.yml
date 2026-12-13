@@ -14,5 +14,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: node --check server.mjs && node --check attendee-badges.mjs && node --check attendee-badges.test.mjs && node --check riyadh-badge-design.test.mjs && node --check public/app.js && node --check public/check-in.js
+      - run: node --check server.mjs && node --check my-task-tracker.mjs && node --check my-task-tracker.test.mjs && node --check public/my-task-tracker.js && node --check attendee-badges.mjs && node --check attendee-badges.test.mjs && node --check riyadh-badge-design.test.mjs && node --check public/app.js && node --check public/check-in.js
       - run: npm test
