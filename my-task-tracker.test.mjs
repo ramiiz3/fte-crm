@@ -26,7 +26,7 @@ function fixture(){
   canOwnTracker:u=>u.id==='owner',
   canAccessEvent:(u,id,brand)=>id==='event-1'&&brand==='fte'&&(u.role==='Admin'||u.id==='assignee'||u.id==='owner')
  });
- const users={owner:{id:'owner',name:'Owner',role:'Admin'},assignee:{id:'assignee',name:'Assignee',role:'Member'},outsider:{id:'outsider',name:'Outsider',role:'Member'},admin:{id:'other-admin',name:'Second Admin',role:'Admin'}};
+ const users={owner:{id:'owner',name:'Owner',role:'Admin'},assignee:{id:'assignee',name:'Assignee',role:'Member'},outsider:{id:'outsider',name:'Outsider',role:'Member'},admin:{id:'other-admin',name:'Second Admin',role:'Admin'},'other-admin':{id:'other-admin',name:'Second Admin',role:'Admin'}};
  const call=async(u,path,method='GET',body,headers={crmBrandId:'fte',selectedEvent:'event-1'})=>{
   try{return await tracker.handle(users[u],'/api/my-task-tracker'+(path?'/'+path:''),method,async()=>body||{},headers);}
   catch(error){return {status:error.status||500,body:{error:error.message}};}
@@ -41,7 +41,7 @@ test('tracker tables are separate and never mutate existing CRM Team Tasks',asyn
   const made=await unwrap(h.call('owner','tasks','POST',{title:'Prepare sponsor pack',eventId:'event-1'}));
   assert.equal(made.task.title,'Prepare sponsor pack');
   assert.deepEqual(h.db.prepare('SELECT * FROM crm_team_tasks').all(),before);
-  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM records WHERE kind="tasks"').get().n,0);
+  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM records WHERE kind='tasks'').get().n,0);
   assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM my_tracker_tasks').get().n,1);
  }finally{h.db.close();}
 });
