@@ -331,15 +331,13 @@ const attendeeBadges=installAttendeeBadges(db,{
  brandAllowed:(eventId,brandId)=>{const actual=brandOfEvent(eventId)||DEFAULT_BRAND;return actual===(brandId||DEFAULT_BRAND);},
  brandName:id=>brandRow(id)?.name||''
 });
+const primaryTrackerOwner=db.prepare("SELECT id FROM users WHERE role='Admin' ORDER BY created,id LIMIT 1").get()?.id||"";
 const myTaskTracker=installMyTaskTracker(db,{
  isActiveUser:id=>active({id}),
- canAccessEvent:(who,eventId,brandId)=>{
+ canOwnTracker:u=>!!primaryTrackerOwner&&u.id===primaryTrackerOwner,
+ canAccessEvent:(who,eventId)=>{
   if(!get('events',eventId))return false;
-  if(editionDev||hostedV5){
-   const selected=brandId||DEFAULT_BRAND;
-   if((brandOfEvent(eventId)||DEFAULT_BRAND)!==selected)return false;
-   return who.role==='Admin'||grantIds(who).has(eventId);
-  }
+  if(editionDev||hostedV5)return who.role==='Admin'||grantIds(who).has(eventId);
   return true;
  }
 });
