@@ -90,7 +90,9 @@ test('brands are personal workspaces and cannot be deleted while tasks use them'
   assert.equal((await h.call('owner','brands/'+brand.id,'DELETE')).status,409);
   await unwrap(h.call('owner','tasks/'+created.task.id,'PUT',{brandId:''}));
   await unwrap(h.call('owner','brands/'+brand.id,'DELETE'));
-  assert.equal((await h.call('owner','','GET')).brands.length,0);
+  const afterDelete=await h.call('owner','','GET');
+  assert.equal(afterDelete.status,200);
+  assert.equal(afterDelete.body.brands.length,0);
  }finally{h.db.close();}
 });
 
