@@ -22,6 +22,20 @@ const date = (value, label) => {
 const fail = (status, message) => { throw Object.assign(new Error(message), {status}); };
 const activeStatus = (status) => STATUSES.includes(status) ? status : fail(400, "Invalid task status");
 const activePriority = (priority) => PRIORITIES.includes(priority) ? priority : fail(400, "Invalid task priority");
+const brandLogo = (value, fallback="") => {
+  if (value === undefined || value === null) return fallback;
+  const dataUrl = text(value, "Brand logo", 1_500_000);
+  if (!dataUrl) return "";
+  const match = dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!match) fail(400, "Upload a PNG, JPG or WebP brand logo");
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > 1_000_000) fail(413, "Brand logos must be 1 MB or smaller");
+  const valid = match[1] === "png" ? bytes.subarray(0,8).toString("hex") === "89504e470d0a1a0a"
+    : match[1] === "jpeg" ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    : bytes.subarray(0,4).toString("ascii") === "RIFF" && bytes.subarray(8,12).toString("ascii") === "WEBP";
+  if (!valid) fail(400, "The selected file is not a valid PNG, JPG or WebP image");
+  return dataUrl;
+};
 
 export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTracker = u => u.role === "Admin", canAccessEvent = () => true, now = stamp} = {}) {
   db.exec(`
@@ -30,6 +44,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL COLLATE NOCASE,
       description TEXT NOT NULL DEFAULT '',
+      logo_data_url TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       UNIQUE(owner_id,name)
@@ -125,6 +140,9 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     );
     CREATE INDEX IF NOT EXISTS my_tracker_notifications_user ON my_tracker_notifications(user_id,created_at);
   `);
+  const brandColumns=new Set(db.prepare("PRAGMA table_info(my_tracker_brands)").all().map(column=>column.name));
+  if(!brandColumns.has("logo_data_url")) db.exec("ALTER TABLE my_tracker_brands ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT '';");
+
 
   const tx = fn => {
     if (db.isTransaction) return fn();
@@ -262,7 +280,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const tasks=listTasks(u,crmBrandId);
     const ownerAccess=canOwnTracker(u);
     const brands=ownerAccess?db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
-      .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n})):[];
+      .map(b=>({id:b.id,name:b.name,description:b.description,logoDataUrl:b.logo_data_url||"",createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n})):[];
     const team=ownerAccess?db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id)&&(!selectedEvent||canAccessEvent(x,selectedEvent,crmBrandId))):[];
     const kpis=ownerAccess?db.prepare("SELECT * FROM my_tracker_kpis WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(k=>({id:k.id,name:k.name,unit:k.unit,target:k.target,current:k.current,period:k.period,createdAt:k.created_at})):[];
     const okrs=ownerAccess?db.prepare("SELECT * FROM my_tracker_okrs WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(o=>({id:o.id,title:o.title,description:o.description,period:o.period,progress:o.progress,status:o.status,dueDate:o.due_date,createdAt:o.created_at})):[];
@@ -342,19 +360,19 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     if(parts[0]==="brands") {
       if(parts.length===1&&method==="POST") {
         requireOwner();
-        const b=await readBody(),name=text(b.name,"Workspace name",100,true),description=text(b.description,"Description",1000);
+        const b=await readBody(),name=text(b.name,"Workspace name",100,true),description=text(b.description,"Description",1000),logoDataUrl=brandLogo(b.logoDataUrl);
         const id=randomUUID(),time=now();
-        try{tx(()=>db.prepare("INSERT INTO my_tracker_brands VALUES(?,?,?,?,?,?)").run(id,u.id,name,description,time,time));}
+        try{tx(()=>db.prepare("INSERT INTO my_tracker_brands(id,owner_id,name,description,logo_data_url,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").run(id,u.id,name,description,logoDataUrl,time,time));}
         catch(e){if(/UNIQUE|constraint/i.test(e.message))fail(409,"A workspace with that name already exists");throw e;}
-        return {status:201,body:{id,name,description,createdAt:time,updatedAt:time,taskCount:0}};
+        return {status:201,body:{id,name,description,logoDataUrl,createdAt:time,updatedAt:time,taskCount:0}};
       }
       const id=parts[1];if(!id)fail(404,"Workspace not found");
       const old=db.prepare("SELECT * FROM my_tracker_brands WHERE id=? AND owner_id=?").get(id,u.id);
       if(!old)fail(404,"Workspace not found");
       if(method==="PUT") {
         requireOwner();
-        const b=await readBody(),name=text(b.name??old.name,"Workspace name",100,true),description=text(b.description??old.description,"Description",1000);
-        try{tx(()=>db.prepare("UPDATE my_tracker_brands SET name=?,description=?,updated_at=? WHERE id=? AND owner_id=?").run(name,description,now(),id,u.id));}
+        const b=await readBody(),name=text(b.name??old.name,"Workspace name",100,true),description=text(b.description??old.description,"Description",1000),logoDataUrl=b.clearLogo===true?"":brandLogo(b.logoDataUrl,old.logo_data_url||"");
+        try{tx(()=>db.prepare("UPDATE my_tracker_brands SET name=?,description=?,logo_data_url=?,updated_at=? WHERE id=? AND owner_id=?").run(name,description,logoDataUrl,now(),id,u.id));}
         catch(e){if(/UNIQUE|constraint/i.test(e.message))fail(409,"A workspace with that name already exists");throw e;}
         return {status:200,body:{ok:true}};
       }
