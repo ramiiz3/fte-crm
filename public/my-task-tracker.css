@@ -184,6 +184,22 @@
 .mtt-notice small{color:var(--muted)}
 .mtt-notice.unread{background:color-mix(in srgb,var(--primary) 12%,transparent)}
 .mtt-fab{display:none;position:fixed;z-index:200;right:25px;bottom:25px;width:58px;height:58px;border:0;border-radius:50%;background:var(--grad);color:white;font-size:33px;box-shadow:0 10px 26px var(--mtt-glow);cursor:pointer}
+
+.mtt-brand-identity{display:flex;align-items:center;gap:14px;min-width:0}
+.mtt-brand-identity>div{min-width:0}
+.mtt-brand-logo{width:68px;height:68px;flex:0 0 68px;object-fit:contain;border:1px solid var(--line);border-radius:13px;background:var(--panel2);padding:6px}
+.mtt-brand-logo-control{display:grid;gap:9px;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--panel2)}
+.mtt-logo-label{font-weight:700;color:var(--text);font-size:13px}
+.mtt-logo-preview{width:112px;height:92px;display:grid;place-items:center;border:1px dashed var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.mtt-logo-preview img{width:100%;height:100%;object-fit:contain;padding:7px}
+.mtt-brand-placeholder{color:var(--muted);font-size:12px}
+.mtt-logo-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mtt-upload-logo{position:relative;overflow:hidden}
+.mtt-upload-logo input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.mtt-brand-logo-control>small{color:var(--muted);font-size:11px}
+.mtt-topbar{justify-content:flex-start}
+@media(max-width:650px){.mtt-brand-logo{width:58px;height:58px;flex-basis:58px}.mtt-logo-preview{width:100px;height:84px}}
+
 @media(max-width:1000px){.mtt-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mtt-brand-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mtt-board{grid-template-columns:repeat(4,230px)}}
 @media(max-width:650px){.mtt-app{padding:0 0 82px}.mtt-topbar{margin:0 -10px 18px;padding:8px 10px 13px}.mtt-tabs{position:sticky;top:0;z-index:30;background:var(--bg);padding:8px 0;margin-bottom:18px}.mtt-tabs button{padding:9px 12px}.mtt-page-head,.mtt-home-head{align-items:flex-start;flex-direction:column}.mtt-home-head .mtt-btn{align-self:stretch}.mtt-metrics-grid{gap:10px}.mtt-metric{min-height:110px;padding:15px}.mtt-metric>strong{font-size:29px}.mtt-task-grid,.mtt-brand-grid{grid-template-columns:1fr}.mtt-task-grid.list{gap:8px}.mtt-exec-metrics{gap:7px}.mtt-exec-metrics .mtt-panel{padding:13px 8px}.mtt-exec-metrics strong{font-size:24px}.mtt-exec-tabs button{font-size:11px;padding:9px 3px}.mtt-detail-grid{grid-template-columns:1fr 1fr}.mtt-form-grid{grid-template-columns:1fr 1fr}.mtt-fab{display:block}.mtt-toolbar{align-items:stretch}.mtt-toolbar>select{min-width:0;flex:1} .mtt-page-head h2{font-size:24px}.mtt-breakdown>div{grid-template-columns:100px 28px 1fr}.mtt-dialog{padding:17px}.mtt-team-row{flex-wrap:wrap}#mtt-comment-form{display:grid}.mtt-heatmap{grid-template-columns:repeat(15,10px);gap:4px}.mtt-heatmap i{width:10px;height:10px}}
 @media(prefers-reduced-motion:reduce){.mtt-app *{scroll-behavior:auto;transition:none!important}}
