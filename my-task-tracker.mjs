@@ -230,7 +230,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const owned = days===0 ? allOwned : allOwned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
     const active = owned.filter(t=>t.status!=="Done");
     const done = owned.filter(t=>t.status==="Done");
-    const today = new Date().toISOString().slice(0,10);
+    const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(new Date());
     const overdue = active.filter(t=>t.dueDate && t.dueDate<today);
     const createdRange = owned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
     const denominator = owned.length;
@@ -385,7 +385,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
           const sizeBytes=Buffer.from(match[2],"base64").length;
           if(!sizeBytes||sizeBytes>2_000_000) fail(413,"Attachments must be 2 MB or smaller");
           const attachmentId=randomUUID(),time=now();
-          tx(()=>db.prepare("INSERT INTO my_tracker_attachments VALUES(?,?,?,?,?,?,?,?,?)").run(attachmentId,id,u.id,fileName,mimeType,sizeBytes,dataUrl,time));
+          tx(()=>db.prepare("INSERT INTO my_tracker_attachments VALUES(?,?,?,?,?,?,?,?)").run(attachmentId,id,u.id,fileName,mimeType,sizeBytes,dataUrl,time));
           return {status:201,body:{id:attachmentId,taskId:id,fileName,mimeType,sizeBytes,createdAt:time}};
         }
         if(parts[3] && method==="DELETE") {
