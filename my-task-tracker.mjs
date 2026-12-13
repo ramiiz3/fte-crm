@@ -340,6 +340,10 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       }
       if(parts[2]==="timer") {
         const task=visibleTask(u,id);
+        if(parts[3]==="status" && method==="GET") {
+          const entry=db.prepare("SELECT * FROM my_tracker_time_entries WHERE user_id=? AND ended_at=''").get(u.id);
+          return {status:200,body:{active:entry?{taskId:entry.task_id,startedAt:entry.started_at}:null}};
+        }
         if(method!=="POST")fail(405,"Unsupported timer operation");
         const b=await readBody();
         if(parts[3]==="start") {
@@ -355,10 +359,6 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
           const end=now(),seconds=Math.max(0,Math.round((Date.parse(end)-Date.parse(entry.started_at))/1000));
           tx(()=>db.prepare("UPDATE my_tracker_time_entries SET ended_at=?,seconds=? WHERE id=?").run(end,seconds,entry.id));
           return {status:200,body:{ok:true,seconds}};
-        }
-        if(parts[3]==="status") {
-          const entry=db.prepare("SELECT * FROM my_tracker_time_entries WHERE user_id=? AND ended_at=''").get(u.id);
-          return {status:200,body:{active:entry?{taskId:entry.task_id,startedAt:entry.started_at}:null}};
         }
         fail(404,"Unknown timer action");
       }
