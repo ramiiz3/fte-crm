@@ -38,7 +38,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   const statusPill=s=>`<span class="mtt-pill ${statusClass(s)}">${h(s)}</span>`;
   const priorityPill=p=>`<span class="mtt-priority ${priorityClass(p)}">${h(p)}</span>`;
   const taskCard=t=>`<article class="mtt-task-card ${priorityClass(t.priority)}" data-task-id="${h(t.id)}">
-    <div class="mtt-task-card-head"><span class="mtt-dot"></span><strong>${h(t.title)}</strong><button type="button" class="mtt-quiet" data-mtt="task-menu" data-id="${h(t.id)}" aria-label="Task actions">•••</button></div>
+    <div class="mtt-task-card-head"><span class="mtt-dot"></span><strong>${h(t.title)}</strong>${t.access==="owner"?`<button type="button" class="mtt-quiet" data-mtt="edit-task" data-id="${h(t.id)}" aria-label="Edit task">•••</button>`:""}</div>
     ${t.description?`<p>${h(t.description.slice(0,150))}${t.description.length>150?"…":""}</p>`:""}
     <div class="mtt-task-meta">${statusPill(t.status)} ${priorityPill(t.priority)}${t.brandName?`<span class="mtt-tag">${h(t.brandName)}</span>`:""}</div>
     <div class="mtt-task-foot"><span>${t.dueDate?`◷ ${h(moneyDate(t.dueDate))}`:"No deadline"}${t.dueDate&&t.dueDate<today()&&t.status!=="Done"?'<em>Overdue</em>':""}</span><span>${t.assigneeName?"Assigned: "+h(t.assigneeName):"Personal"} ${t.commentCount?`· ▤ ${t.commentCount}`:""}</span></div>
@@ -116,7 +116,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   };
   const taskPage=()=>{
     const tasks=visibleTasks(),columns=statuses;
-    return `${heading("Tasks","Your private tasks and tasks assigned to you.",button("＋ Add task","new-task","mtt-primary"))}
+    return `${heading("Tasks",data.canManageTracker?"Your private tasks and tasks assigned to you.":"Tasks assigned to you.",data.canManageTracker?button("＋ Add task","new-task","mtt-primary"):"")}
       <div class="mtt-toolbar"><label class="mtt-search">⌕<input id="mtt-search" placeholder="Search tasks…" value="${h(search)}"></label><select id="mtt-status"><option>All</option>${statuses.map(s=>`<option ${statusFilter===s?"selected":""}>${s}</option>`).join("")}</select><div class="mtt-view-toggle"><button data-mtt="view" data-view="list" class="${view==="list"?"active":""}">☷</button><button data-mtt="view" data-view="grid" class="${view==="grid"?"active":""}">▦</button><button data-mtt="view" data-view="board" class="${view==="board"?"active":""}">Columns</button></div></div>
       <div class="mtt-status-tabs compact">${["All","To Do","In Progress","Review","Done"].map(s=>`<button data-mtt="status" data-status="${s}" class="${statusFilter===s?"active":""}">${s}</button>`).join("")}</div>
       <div class="${view==="board"?"mtt-board":"mtt-task-grid "+(view==="list"?"list":"")}">${view==="board"?columns.map(s=>`<section class="mtt-board-col"><div class="mtt-board-title">${h(s)} <b>${tasks.filter(t=>t.status===s).length}</b></div>${tasks.filter(t=>t.status===s).map(taskCard).join("")||'<small class="mtt-muted">No tasks</small>'}</section>`).join(""):tasks.map(taskCard).join("")||'<div class="mtt-empty-line">No matching tasks.</div>'}</div>`;
@@ -174,7 +174,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
         else if(action==="view"){view=b.dataset.view;render();}
         else if(action==="status"){statusFilter=b.dataset.status;selectedDay="";tab="tasks";render();}
         else if(action==="new-task"){taskOverlay={};render();}
-        else if(action==="edit-task"||action==="task-menu"){const t=data.tasks.find(x=>x.id===id);if(t){taskOverlay=t;currentTask=null;render();}}
+        else if(action==="edit-task"){const t=data.tasks.find(x=>x.id===id);if(t){taskOverlay=t;currentTask=null;render();}}
         else if(action==="open-task"){await taskDetail(id);}
         else if(action==="close-overlay"){taskOverlay=null;brandOverlay=false;kpiOverlay=false;okrOverlay=false;render();}
         else if(action==="close-detail"){currentTask=null;render();}
