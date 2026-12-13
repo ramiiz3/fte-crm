@@ -246,7 +246,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       const d=new Date(todayDate.getTime()-(89-i)*86400000).toISOString().slice(0,10);
       return {date:d,count:owned.filter(t=>t.createdAt.slice(0,10)===d||t.completedAt?.slice(0,10)===d).length};
     });
-    const seconds = db.prepare("SELECT COALESCE(SUM(seconds),0) AS n FROM my_tracker_time_entries WHERE user_id=? AND ended_at<>'' AND started_at>=?").get(ownerId,cutoff+"T00:00:00.000Z").n;
+    const seconds = db.prepare("SELECT COALESCE(SUM(e.seconds),0) AS n FROM my_tracker_time_entries e JOIN my_tracker_tasks t ON t.id=e.task_id WHERE t.owner_id=? AND e.ended_at<>'' AND e.started_at>=?").get(ownerId,cutoff+"T00:00:00.000Z").n;
     return {
       total:owned.length,toDo:active.filter(t=>t.status==="To Do").length,
       inProgress:active.filter(t=>t.status==="In Progress").length,
