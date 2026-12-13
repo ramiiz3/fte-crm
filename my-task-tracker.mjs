@@ -127,9 +127,10 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     if (!u || !isActiveUser(id)) fail(400, "Select an active CRM team member");
     return u;
   };
-  const visibleTask = (u, id) => {
+  const visibleTask = (u, id, crmBrandId="") => {
     const row = db.prepare("SELECT * FROM my_tracker_tasks WHERE id=? AND (owner_id=? OR assignee_id=?)").get(id,u.id,u.id);
     if (!row) fail(404, "Task not found or not assigned to you");
+    if (row.owner_id!==u.id && row.event_id && !canAccessEvent(u,row.event_id,crmBrandId)) fail(404,"Task not found or not assigned to you");
     return row;
   };
   const ownerTask = (u,id) => {
@@ -150,7 +151,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       commentCount, timeSeconds, access:row.owner_id===viewerId?"owner":"assignee"
     };
   };
-  const listTasks = u => {
+  const listTasks = (u,crmBrandId="") => {
     const rows = db.prepare(`
       SELECT t.*,b.name AS brand_name FROM my_tracker_tasks t
       LEFT JOIN my_tracker_brands b ON b.id=t.brand_id
@@ -158,7 +159,8 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,
         CASE WHEN t.due_date='' THEN 1 ELSE 0 END,t.due_date,t.updated_at DESC
     `).all(u.id,u.id);
-    return rows.map(row=>({...taskView(row,u.id),brandName:row.brand_name||""}));
+    return rows.filter(row=>row.owner_id===u.id||!row.event_id||canAccessEvent(u,row.event_id,crmBrandId))
+      .map(row=>({...taskView(row,u.id),brandName:row.brand_name||""}));
   };
   const notify = (userId,actorId,taskId,kind,message) => {
     if (!userId || userId===actorId) return;
@@ -200,8 +202,8 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     }
     return {title,description,status,priority,startDate,dueDate,brandId,eventId,assigneeId};
   };
-  const comments = (u,taskId) => {
-    visibleTask(u,taskId);
+  const comments = (u,taskId,crmBrandId="") => {
+    visibleTask(u,taskId,crmBrandId);
     return db.prepare("SELECT c.id,c.task_id,c.user_id,c.body,c.created_at FROM my_tracker_comments c WHERE c.task_id=? ORDER BY c.created_at")
       .all(taskId).map(c=>({id:c.id,taskId:c.task_id,userId:c.user_id,userName:userName(c.user_id),body:c.body,createdAt:c.created_at}));
   };
@@ -238,7 +240,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     };
   };
   const bootstrap = (u,crmBrandId="",selectedEvent="") => {
-    const tasks=listTasks(u);
+    const tasks=listTasks(u,crmBrandId);
     const brands=db.prepare("SELECT * FROM my_tracker_brands WHERE owner_id=? ORDER BY name COLLATE NOCASE").all(u.id)
       .map(b=>({id:b.id,name:b.name,description:b.description,createdAt:b.created_at,updatedAt:b.updated_at,taskCount:db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,b.id).n}));
     const team=db.prepare("SELECT id,name,role FROM users ORDER BY name COLLATE NOCASE").all().filter(x=>x.id!==u.id&&isActiveUser(x.id));
@@ -252,17 +254,17 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
 
   function handleTask(u,id,method,b,crmBrandId) {
     if(method==="GET") {
-      const row=visibleTask(u,id);
+      const row=visibleTask(u,id,crmBrandId);
       return {task:taskView(row,u.id),comments:comments(u,id)};
     }
     if(method==="PUT") {
-      const old=visibleTask(u,id);
+      const old=visibleTask(u,id,crmBrandId);
       if(old.owner_id!==u.id) {
         const keys=Object.keys(b||{});
         if(keys.length!==1||keys[0]!=="status") fail(403,"Assigned teammates can only update task status; the owner manages task details");
         const status=activeStatus(b.status);
         tx(()=>{db.prepare("UPDATE my_tracker_tasks SET status=?,completed_at=?,updated_at=? WHERE id=?").run(status,status==="Done"?now():"",now(),id);notify(old.owner_id,u.id,id,"status","Task status updated by "+userName(u.id));});
-        return {task:taskView(visibleTask(u,id),u.id)};
+        return {task:taskView(visibleTask(u,id,crmBrandId),u.id)};
       }
       const value=taskInput(u,b||{},old,crmBrandId);
       tx(()=>{
@@ -324,10 +326,10 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       }
       if(!id)fail(404,"Task not found");
       if(parts[2]==="comments") {
-        visibleTask(u,id);
-        if(method==="GET") return {status:200,body:{comments:comments(u,id)}};
+        visibleTask(u,id,crmBrandId);
+        if(method==="GET") return {status:200,body:{comments:comments(u,id,crmBrandId)}};
         if(method==="POST") {
-          const b=await readBody(),body=text(b.body,"Comment",3000,true),task=visibleTask(u,id),commentId=randomUUID(),time=now();
+          const b=await readBody(),body=text(b.body,"Comment",3000,true),task=visibleTask(u,id,crmBrandId),commentId=randomUUID(),time=now();
           tx(()=>{
             db.prepare("INSERT INTO my_tracker_comments VALUES(?,?,?,?,?)").run(commentId,id,u.id,body,time);
             const recipient=task.owner_id===u.id?task.assignee_id:task.owner_id;
@@ -338,7 +340,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
         fail(405,"Unsupported comments operation");
       }
       if(parts[2]==="timer") {
-        const task=visibleTask(u,id);
+        const task=visibleTask(u,id,crmBrandId);
         if(parts[3]==="status" && method==="GET") {
           const entry=db.prepare("SELECT * FROM my_tracker_time_entries WHERE user_id=? AND ended_at=''").get(u.id);
           return {status:200,body:{active:entry?{taskId:entry.task_id,startedAt:entry.started_at}:null}};
