@@ -333,7 +333,7 @@ const attendeeBadges=installAttendeeBadges(db,{
 });
 const myTaskTracker=installMyTaskTracker(db,{
  isActiveUser:id=>active({id}),
- canOwnTracker:u=>{const owner=db.prepare("SELECT id FROM users WHERE role='Admin' ORDER BY created,id LIMIT 1").get()?.id||"";return !!owner&&u.id===owner;},
+ canOwnTracker:u=>u.role==='Admin',
  canAccessEvent:(who,eventId)=>{
   if(!get('events',eventId))return false;
   if(editionDev||hostedV5)return who.role==='Admin'||grantIds(who).has(eventId);
