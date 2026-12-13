@@ -22,7 +22,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   const crmBrandId=context.crmBrandId||"";
   const selectedEvent=context.selectedEvent||"";
   const user=context.user||{};
-  let data,tab="home",view="grid",statusFilter="All",search="",analyticsRange="30",calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1),selectedDay="";
+  let data,tab="home",view="grid",statusFilter="All",search="",selectedBrand="",analyticsRange="30",calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1),selectedDay="";
   let showNotifications=false,taskOverlay=null,brandOverlay=false,kpiOverlay=false,okrOverlay=false;
   let currentTask=null,comments=[],taskAttachments=[],activeTimer=null,postImage="";
   const req=async(path,method="GET",body)=>api("my-task-tracker"+(path?"/"+path:""),method,body);
@@ -31,13 +31,14 @@ export async function renderMyTaskTracker(root,api,context={}) {
     const matchStatus=statusFilter==="All"||t.status===statusFilter;
     const matchSearch=!search||(t.title+" "+t.description+" "+t.brandName+" "+t.assigneeName).toLowerCase().includes(search.toLowerCase());
     const matchDay=!selectedDay||t.dueDate===selectedDay;
-    return matchStatus&&matchSearch&&matchDay;
+    const matchBrand=!selectedBrand||t.brandId===selectedBrand;
+    return matchStatus&&matchSearch&&matchDay&&matchBrand;
   });
   const load=async()=>{data=await req("", "GET");};
   const metric=(label,value,kind,sub="")=>`<div class="mtt-metric ${kind}"><div class="mtt-metric-top"><span>${h(label)}</span><b>${icon(kind)}</b></div><strong>${h(value)}</strong>${sub?`<small>${h(sub)}</small>`:""}</div>`;
   const statusPill=s=>`<span class="mtt-pill ${statusClass(s)}">${h(s)}</span>`;
   const priorityPill=p=>`<span class="mtt-priority ${priorityClass(p)}">${h(p)}</span>`;
-  const taskCard=t=>`<article class="mtt-task-card ${priorityClass(t.priority)}" data-task-id="${h(t.id)}">
+  const taskCard=t=>`<article class="mtt-task-card ${priorityClass(t.priority)}" data-task-id="${h(t.id)}" draggable="${view==="board"&&t.access==="owner"?"true":"false"}">
     <div class="mtt-task-card-head"><span class="mtt-dot"></span><strong>${h(t.title)}</strong>${t.access==="owner"?`<button type="button" class="mtt-quiet" data-mtt="edit-task" data-id="${h(t.id)}" aria-label="Edit task">•••</button>`:""}</div>
     ${t.description?`<p>${h(t.description.slice(0,150))}${t.description.length>150?"…":""}</p>`:""}
     <div class="mtt-task-meta">${statusPill(t.status)} ${priorityPill(t.priority)}${t.brandName?`<span class="mtt-tag">${h(t.brandName)}</span>`:""}</div>
@@ -117,9 +118,9 @@ export async function renderMyTaskTracker(root,api,context={}) {
   const taskPage=()=>{
     const tasks=visibleTasks(),columns=statuses;
     return `${heading("Tasks",data.canManageTracker?"Your private tasks and tasks assigned to you.":"Tasks assigned to you.",data.canManageTracker?button("＋ Add task","new-task","mtt-primary"):"")}
-      <div class="mtt-toolbar"><label class="mtt-search">⌕<input id="mtt-search" placeholder="Search tasks…" value="${h(search)}"></label><select id="mtt-status"><option>All</option>${statuses.map(s=>`<option ${statusFilter===s?"selected":""}>${s}</option>`).join("")}</select><div class="mtt-view-toggle"><button data-mtt="view" data-view="list" class="${view==="list"?"active":""}">☷</button><button data-mtt="view" data-view="grid" class="${view==="grid"?"active":""}">▦</button><button data-mtt="view" data-view="board" class="${view==="board"?"active":""}">Columns</button></div></div>
+      <div class="mtt-toolbar"><label class="mtt-search">⌕<input id="mtt-search" placeholder="Search tasks…" value="${h(search)}"></label><select id="mtt-status"><option>All</option>${statuses.map(s=>`<option ${statusFilter===s?"selected":""}>${s}</option>`).join("")}</select>${data.canManageTracker?`<select id="mtt-brand-filter" aria-label="Filter by tracker brand"><option value="">All workspaces</option>${data.brands.map(b=>`<option value="${h(b.id)}" ${selectedBrand===b.id?"selected":""}>${h(b.name)}</option>`).join("")}</select>`:""}<div class="mtt-view-toggle"><button data-mtt="view" data-view="list" class="${view==="list"?"active":""}">☷</button><button data-mtt="view" data-view="grid" class="${view==="grid"?"active":""}">▦</button><button data-mtt="view" data-view="board" class="${view==="board"?"active":""}">Columns</button></div></div>
       <div class="mtt-status-tabs compact">${["All","To Do","In Progress","Review","Done"].map(s=>`<button data-mtt="status" data-status="${s}" class="${statusFilter===s?"active":""}">${s}</button>`).join("")}</div>
-      <div class="${view==="board"?"mtt-board":"mtt-task-grid "+(view==="list"?"list":"")}">${view==="board"?columns.map(s=>`<section class="mtt-board-col"><div class="mtt-board-title">${h(s)} <b>${tasks.filter(t=>t.status===s).length}</b></div>${tasks.filter(t=>t.status===s).map(taskCard).join("")||'<small class="mtt-muted">No tasks</small>'}</section>`).join(""):tasks.map(taskCard).join("")||'<div class="mtt-empty-line">No matching tasks.</div>'}</div>`;
+      <div class="${view==="board"?"mtt-board":"mtt-task-grid "+(view==="list"?"list":"")}">${view==="board"?columns.map(s=>`<section class="mtt-board-col"><div class="mtt-board-title">${h(s)} <b>${tasks.filter(t=>t.status===s).length}</b></div>${tasks.filter(t=>t.status===s).map(taskCard).join("")||'<small class="mtt-muted">Drop tasks here</small>'}</section>`).join(""):tasks.map(taskCard).join("")||'<div class="mtt-empty-line">No matching tasks.</div>'}</div>`;
   };
   const brandsPage=()=>{
     return `${heading("Brands","Create personal workspaces to organise your tasks.",button("＋ Create brand","new-brand","mtt-primary"))}
@@ -172,6 +173,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
       try{
         if(action==="tab"){tab=b.dataset.tab;search="";statusFilter="All";selectedDay="";currentTask=null;render();}
         else if(action==="view"){view=b.dataset.view;render();}
+        else if(action==="board-status"){const id=b.dataset.task;if(id)await req("tasks/"+id,"PUT",{status:b.dataset.status});await refresh();}
         else if(action==="status"){statusFilter=b.dataset.status;selectedDay="";tab="tasks";render();}
         else if(action==="new-task"){taskOverlay={};render();}
         else if(action==="edit-task"){const t=data.tasks.find(x=>x.id===id);if(t){taskOverlay=t;currentTask=null;render();}}
@@ -237,6 +239,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
     },{signal:controller.signal});
     root.addEventListener("change",async e=>{
       if(e.target.id==="mtt-status"){statusFilter=e.target.value;render();}
+      if(e.target.id==="mtt-brand-filter"){selectedBrand=e.target.value;render();}
       if(e.target.id==="mtt-analytics-range"){analyticsRange=e.target.value;try{const result=await req("analytics/"+analyticsRange);data.summary=result.summary;render();}catch(err){alert(err.message);}}
       if(e.target.id==="mtt-post-image"&&e.target.files?.[0]){
         const file=e.target.files[0];if(file.size>2_000_000){alert("Choose an image smaller than 2 MB.");e.target.value="";return;}
@@ -247,7 +250,10 @@ export async function renderMyTaskTracker(root,api,context={}) {
         const reader=new FileReader();reader.onload=async()=>{try{await req("tasks/"+currentTask.id+"/attachments","POST",{fileName:file.name,mimeType:file.type,dataUrl:String(reader.result||"")});await taskDetail(currentTask.id);}catch(err){alert(err.message);}};reader.readAsDataURL(file);
       }
     },{signal:controller.signal});
-    root.addEventListener("input",e=>{if(e.target.id==="mtt-search"){search=e.target.value;const pos=e.target.selectionStart;const tasks=root.querySelector(".mtt-task-grid,.mtt-board");if(tasks){const filtered=visibleTasks();tasks.innerHTML=view==="board"?statuses.map(s=>`<section class="mtt-board-col"><div class="mtt-board-title">${h(s)}</div>${filtered.filter(t=>t.status===s).map(taskCard).join("")}</section>`).join(""):filtered.map(taskCard).join("");} }},{signal:controller.signal});
+    root.addEventListener("input",e=>{if(e.target.id==="mtt-search"){search=e.target.value;const tasks=root.querySelector(".mtt-task-grid,.mtt-board");if(tasks){const filtered=visibleTasks();tasks.innerHTML=view==="board"?statuses.map(s=>`<section class="mtt-board-col" data-board-status="${s}"><div class="mtt-board-title">${h(s)}</div>${filtered.filter(t=>t.status===s).map(taskCard).join("")||'<small class="mtt-muted">Drop tasks here</small>'}</section>`).join(""):filtered.map(taskCard).join("");} }},{signal:controller.signal});
+    root.addEventListener("dragstart",e=>{const card=e.target.closest(".mtt-task-card[draggable=true]");if(card)e.dataTransfer.setData("text/plain",card.dataset.taskId);},{signal:controller.signal});
+    root.addEventListener("dragover",e=>{const col=e.target.closest("[data-board-status]");if(col)e.preventDefault();},{signal:controller.signal});
+    root.addEventListener("drop",async e=>{const col=e.target.closest("[data-board-status]");if(!col)return;e.preventDefault();const id=e.dataTransfer.getData("text/plain");if(!id)return;try{await req("tasks/"+id,"PUT",{status:col.dataset.boardStatus});await refresh();}catch(err){alert(err.message);}},{signal:controller.signal});
   }
   await load();
   if(controller.signal.aborted)return;
