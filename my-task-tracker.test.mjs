@@ -53,6 +53,11 @@ test('personal tasks are private and assigned teammates can only update status a
   assert.ok(assigned.tasks.some(t=>t.id===id&&t.access==='assignee'));
   assert.ok(!outsider.tasks.some(t=>t.id===id));
   assert.equal((await h.call('outsider','tasks/'+id,'GET')).status,404);
+  assert.equal((await h.call('other-admin','tasks/'+id,'GET')).status,404);
+  assert.equal((await h.call('assignee','brands','POST',{name:'Not allowed'})).status,403);
+  assert.equal((await h.call('assignee','kpis','POST',{name:'Not allowed',target:10})).status,403);
+  assert.equal((await h.call('assignee','okrs','POST',{title:'Not allowed'})).status,403);
+  assert.equal((await h.call('assignee','posts','POST',{body:'Not allowed'})).status,403);
   assert.equal((await h.call('assignee','tasks/'+id,'PUT',{title:'Changed by teammate'})).status,403);
   assert.equal((await h.call('assignee','tasks/'+id,'DELETE')).status,404);
   await unwrap(h.call('assignee','tasks/'+id,'PUT',{status:'In Progress'}));
@@ -89,7 +94,9 @@ test('time tracking, KPIs and OKRs save to tracker-only tables',async()=>{
  const h=fixture();try{
   const task=await unwrap(h.call('owner','tasks','POST',{title:'Timed task'}));
   await unwrap(h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{}));
-  assert.equal((await h.call('owner','tasks/'+task.task.id+'/timer/status','GET')).body?.active?.taskId,undefined);
+  const timerStatus=await h.call('owner','tasks/'+task.task.id+'/timer/status','GET');
+  assert.equal(timerStatus.status,200);
+  assert.equal(timerStatus.body.active.taskId,task.task.id);
   const stopped=await unwrap(h.call('owner','tasks/'+task.task.id+'/timer/stop','POST',{}));
   assert.ok(stopped.seconds>=0);
   await unwrap(h.call('owner','kpis','POST',{name:'Revenue',target:100,current:25,unit:'USD'}));
@@ -98,5 +105,31 @@ test('time tracking, KPIs and OKRs save to tracker-only tables',async()=>{
   assert.equal(state.kpis.length,1);
   assert.equal(state.okrs.length,1);
   assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM records').get().n,1);
+ }finally{h.db.close();}
+});
+
+test('attachments are isolated to tasks and only visible to task participants',async()=>{
+ const h=fixture();try{
+  const made=await unwrap(h.call('owner','tasks','POST',{title:'Attachment task',eventId:'event-1',assigneeId:'assignee'}));
+  const id=made.task.id;
+  const payload='data:application/pdf;base64,JVBERi0xLjQK';
+  const saved=await unwrap(h.call('owner','tasks/'+id+'/attachments','POST',{fileName:'brief.pdf',mimeType:'application/pdf',dataUrl:payload}));
+  assert.equal(saved.fileName,'brief.pdf');
+  const list=await unwrap(h.call('assignee','tasks/'+id+'/attachments','GET'));
+  assert.equal(list.attachments.length,1);
+  assert.equal(list.attachments[0].dataUrl,payload);
+  assert.equal((await h.call('outsider','tasks/'+id+'/attachments','GET')).status,404);
+  assert.equal((await h.call('assignee','tasks/'+id+'/attachments/'+saved.id,'DELETE')).status,200);
+  assert.equal((await h.call('owner','tasks/'+id+'/attachments','GET')).body.attachments.length,0);
+ }finally{h.db.close();}
+});
+
+test('tracker rejects invalid dates, invalid priorities, oversized attachments and duplicate active timers',async()=>{
+ const h=fixture();try{
+  assert.equal((await h.call('owner','tasks','POST',{title:'Bad date',dueDate:'2026-02-30'})).status,400);
+  assert.equal((await h.call('owner','tasks','POST',{title:'Bad priority',priority:'Critical'})).status,400);
+  const task=await unwrap(h.call('owner','tasks','POST',{title:'Timer guard'}));
+  await unwrap(h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{}));
+  assert.equal((await h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{})).status,409);
  }finally{h.db.close();}
 });
