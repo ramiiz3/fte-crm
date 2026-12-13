@@ -13,7 +13,7 @@ const date = (value, label) => {
   const v = text(value, label, 10);
   if (!v) return "";
   const parsed = new Date(v + "T00:00:00.000Z");
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || !Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0,10) !== v) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(parsed.valueOf()) || parsed.toISOString().slice(0,10) !== v) {
     throw Object.assign(new Error("Invalid " + label), {status:400});
   }
   return v;
@@ -305,8 +305,8 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
 
   async function handle(u,path,method,readBody,headers={}) {
     const prefix="/api/my-task-tracker";
-    const route=path.slice(prefix.length).replace(/^\\/+|\\/+$/g,"");
-    const parts=route?route.split("/"): [];
+    const route=path.slice(prefix.length);
+    const parts=route.split("/").filter(Boolean);
     const crmBrandId=String(headers.crmBrandId||"");
     const requireOwner=()=>{if(!canOwnTracker(u))fail(403,"Only the personal tracker owner can manage this workspace");};
     if(!parts.length && method==="GET") return {status:200,body:bootstrap(u,crmBrandId,String(headers.selectedEvent||""))};
@@ -469,7 +469,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       if(parts.length===1&&method==="POST") {
         requireOwner();
         const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",3_000_000);
-        if(imageDataUrl && !/^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))fail(400,"Use a PNG, JPEG or WebP image");
+        if(imageDataUrl && !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))fail(400,"Use a PNG, JPEG or WebP image");
         const id=randomUUID(),time=now();tx(()=>db.prepare("INSERT INTO my_tracker_posts VALUES(?,?,?,?,?)").run(id,u.id,body,imageDataUrl,time));
         return {status:201,body:{id,body,imageDataUrl,createdAt:time}};
       }
