@@ -335,12 +335,15 @@ const myTaskTracker=installMyTaskTracker(db,{
  isActiveUser:id=>active({id}),
  canAccessEvent:(who,eventId,brandId)=>{
   if(!get('events',eventId))return false;
-  if(!editionDev)return true;
-  const selected=brandId||DEFAULT_BRAND;
-  if((brandOfEvent(eventId)||DEFAULT_BRAND)!==selected)return false;
-  return who.role==='Admin'||grantIds(who).has(eventId);
+  if(editionDev||hostedV5){
+   const selected=brandId||DEFAULT_BRAND;
+   if((brandOfEvent(eventId)||DEFAULT_BRAND)!==selected)return false;
+   return who.role==='Admin'||grantIds(who).has(eventId);
+  }
+  return true;
  }
 });
+
 const server=http.createServer(async(req,res)=>{inFlight++;let releaseOperation=()=>{};let auditActor='anonymous';let auditRoute='';res.once('finish',()=>{if(auditRoute)try{security.audit(auditActor,req.method,auditRoute,res.statusCode)}catch(e){console.error('Audit write failed:',e.message)}});try{res.setHeader('X-Content-Type-Options','nosniff');if(deployment.production){res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('Cache-Control','no-store');}res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https:; frame-src 'self' about:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");const url=new URL(req.url,'http://localhost'),path=url.pathname,m=req.method;if(path==='/api/marketing/unsubscribe'){
  if(!['GET','POST'].includes(m))fail(405,'Method not allowed');
  const token=url.searchParams.get('t')||'';if(m==='POST'&&deployment.production)releaseOperation=await hostedGate(dataDir);
