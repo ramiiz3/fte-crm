@@ -492,12 +492,12 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     if(parts[0]==="posts") {
       if(parts.length===1&&method==="POST") {
         requireOwner();
-        const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",1_500_000);
+        const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",2_850_000);
         if(imageDataUrl && !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))fail(400,"Use a PNG, JPEG or WebP image");
         const id=randomUUID(),time=now();tx(()=>db.prepare("INSERT INTO my_tracker_posts VALUES(?,?,?,?,?)").run(id,u.id,body,imageDataUrl,time));
         return {status:201,body:{id,body,imageDataUrl,createdAt:time}};
       }
-      const id=parts[1];if(method==="DELETE"&&id){const result=db.prepare("DELETE FROM my_tracker_posts WHERE id=? AND owner_id=?").run(id,u.id);if(!result.changes)fail(404,"Post not found");return {status:200,body:{ok:true}};}
+      const id=parts[1];if(method==="DELETE"&&id){requireOwner();const result=db.prepare("DELETE FROM my_tracker_posts WHERE id=? AND owner_id=?").run(id,u.id);if(!result.changes)fail(404,"Post not found");return {status:200,body:{ok:true}};}
       fail(405,"Unsupported post operation");
     }
     if(parts[0]==="notifications") {
