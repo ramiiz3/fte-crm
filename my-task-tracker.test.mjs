@@ -223,6 +223,8 @@ test('existing tracker databases migrate the brand logo column without losing st
   const columns=h.db.prepare('PRAGMA table_info(my_tracker_brands)').all().map(x=>x.name);
   assert.ok(columns.includes('logo_data_url'));
   const row=h.db.prepare('SELECT name,description,logo_data_url FROM my_tracker_brands WHERE id=?').get(created.id);
-  assert.deepEqual(row,{name:'Legacy brand',description:'Keep me',logo_data_url:''});
+  assert.equal(row.name,'Legacy brand');
+  assert.equal(row.description,'Keep me');
+  assert.equal(row.logo_data_url,'');
  }finally{h.db.close();}
 });
