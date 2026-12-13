@@ -29,6 +29,7 @@ import {MAX_AUDIENCE,fingerprint,installStudio,dailyLimit,approvedToday,queueRow
 import {config as marketingConfig,brevo,createDraft,sendCampaignTest,missingBrevoSettings,resolveCampaignAddress} from './marketing.mjs';
 import {isSmtp,smtpSettings,installSmtpMarketing,smtpStatus,smtpTestValid,smtpBulkReady,sendSmtpTest,registerSmtpCampaign,smtpCampaign,smtpReports,makeSmtpWorker,unsubscribeEmail,applyUnsubscribe} from './smtp-marketing.mjs';
 import {installAttendeeBadges} from './attendee-badges.mjs';
+import {installMyTaskTracker} from './my-task-tracker.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,scryptSync,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -251,7 +252,8 @@ function visibleMember(u,k,r){if(!r)return false;if(k==='contacts')return r.owne
 function owned(u,k,id){const r=get(k,id);if(!r||(u.role==='Member'&&!visibleMember(u,k,r)))fail(404,'Record not found or not assigned to you');return r;}
 function memberWrite(u,k,input,id=null){if(u.role!=='Member')return input;const old=id?owned(u,k,id):null;const b={...input};if(['contacts','tasks'].includes(k)){if(b.owner&&b.owner!==u.id)fail(403,'Only management can reassign records');b.owner=u.id;}if(k==='tasks'){for(const [field,kind] of [['contactId','contacts'],['dealId','deals']]){if(old?.[field]&&!visibleMember(u,kind,get(kind,old[field]))){if(Object.hasOwn(b,field))fail(403,'Linked records are managed by your administrator');}else if(b[field])owned(u,kind,b[field]);}}if(k==='registrations'){const cid=b.contactId??old?.contactId;if(cid)owned(u,'contacts',cid);if(!cid)fail(400,'Link registration to your assigned contact');const did=b.dealId??old?.dealId;if(did)owned(u,'deals',did);}return b;}
 function taskAssignmentCheck(kind,b,old=null){if(kind==='tasks'&&b.owner&&b.owner!==old?.owner&&!users().some(x=>x.id===b.owner&&x.active))fail(400,'Select an active employee');return b;}
-function recordsFor(u){if(editionDev&&u.role!=='Admin'){const allowed=new Set(['events','contacts','tasks','deals','registrations','interactions','contactevents','dealhistory']);return Object.fromEntries(Object.keys(defs).map(k=>[k,allowed.has(k)?list(k).filter(r=>visibleMember(u,k,r)).map(r=>safeFor(u,k,r)):[]]));}return Object.fromEntries(Object.keys(defs).map(k=>[k,financial(u)?(!manager(u)&&['campaigns','templates','automations'].includes(k)?list(k).map(r=>safeRecord(k,r)):list(k)):['invoices','targets'].includes(k)?[]:list(k).filter(r=>visibleMember(u,k,r)).map(r=>safeFor(u,k,r))]));}
+function recordsFor(u){const trackerPath=path==='/api/my-task-tracker'||path.startsWith('/api/my-task-tracker/');
+if(editionDev&&u.role!=='Admin'&&!trackerPath){const allowed=new Set(['events','contacts','tasks','deals','registrations','interactions','contactevents','dealhistory']);return Object.fromEntries(Object.keys(defs).map(k=>[k,allowed.has(k)?list(k).filter(r=>visibleMember(u,k,r)).map(r=>safeFor(u,k,r)):[]]));}return Object.fromEntries(Object.keys(defs).map(k=>[k,financial(u)?(!manager(u)&&['campaigns','templates','automations'].includes(k)?list(k).map(r=>safeRecord(k,r)):list(k)):['invoices','targets'].includes(k)?[]:list(k).filter(r=>visibleMember(u,k,r)).map(r=>safeFor(u,k,r))]));}
 function audienceFor(u){if(manager(u))return audienceData();if(u.role!=='Member')return {categories:[],members:[],suppressed:[]};return {categories:db.prepare('SELECT id,name FROM audience_categories ORDER BY name COLLATE NOCASE').all(),members:db.prepare('SELECT category_id,contact_id FROM audience_members').all().filter(x=>ownsContact(u,x.contact_id)),suppressed:[]};}
 
 function enforceRoute(u,path,m){if(manager(u)){if(u.role!=='Admin'&&(path.startsWith('/api/users')||path.startsWith('/api/capture/')||path==='/api/backup'||path.startsWith('/api/security/')&&path!=='/api/security/password'))fail(403,'Administrator access required');return;}
@@ -329,6 +331,16 @@ const attendeeBadges=installAttendeeBadges(db,{
  get,list,recordsFor,manager,memberPermission,save,atomic,log,now,qr:{toDataURL:async(...args)=>{const {default:QRCode}=await import('qrcode');return QRCode.toDataURL(...args);}},
  brandAllowed:(eventId,brandId)=>{const actual=brandOfEvent(eventId)||DEFAULT_BRAND;return actual===(brandId||DEFAULT_BRAND);},
  brandName:id=>brandRow(id)?.name||''
+});
+const myTaskTracker=installMyTaskTracker(db,{
+ isActiveUser:id=>active({id}),
+ canAccessEvent:(who,eventId,brandId)=>{
+  if(!get('events',eventId))return false;
+  if(!editionDev)return true;
+  const selected=brandId||DEFAULT_BRAND;
+  if((brandOfEvent(eventId)||DEFAULT_BRAND)!==selected)return false;
+  return who.role==='Admin'||grantIds(who).has(eventId);
+ }
 });
 const server=http.createServer(async(req,res)=>{inFlight++;let releaseOperation=()=>{};let auditActor='anonymous';let auditRoute='';res.once('finish',()=>{if(auditRoute)try{security.audit(auditActor,req.method,auditRoute,res.statusCode)}catch(e){console.error('Audit write failed:',e.message)}});try{res.setHeader('X-Content-Type-Options','nosniff');if(deployment.production){res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('Cache-Control','no-store');}res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https:; frame-src 'self' about:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");const url=new URL(req.url,'http://localhost'),path=url.pathname,m=req.method;if(path==='/api/marketing/unsubscribe'){
  if(!['GET','POST'].includes(m))fail(405,'Method not allowed');
@@ -509,7 +521,8 @@ if(editionDev&&path==='/api/v5/event-team'&&m==='POST'){
  }));
 }
 if(editionDev&&path==='/api/v5/event-access'){admin(u);if(m==='GET')return send(res,{grants:db.prepare('SELECT user_id,event_id FROM v5_event_access').all(),events:db.prepare('SELECT e.id,e.name,e.brand_id,b.name AS brand_name FROM v5_events e JOIN v5_brands b ON b.id=e.brand_id ORDER BY b.name,e.name').all()});if(m==='POST'){const b=await body(req),target=db.prepare('SELECT * FROM users WHERE id=?').get(b.userId);if(!target||!active(target)||target.role==='Admin'||!Array.isArray(b.eventIds)||b.eventIds.length>1000||b.eventIds.some(id=>typeof id!=='string'||!brandOfEvent(id)||!id))fail(400,'Invalid employee or event selection');return send(res,atomic(()=>{db.prepare('DELETE FROM v5_event_access WHERE user_id=?').run(target.id);for(const id of new Set(b.eventIds))db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run(target.id,id);return {ok:true};}));}}
-enforceRoute(u,path,m);
+if(!trackerPath)enforceRoute(u,path,m);
+if(trackerPath){const result=await myTaskTracker.handle(u,path,m,()=>body(req,3_100_000),{crmBrandId:String(req.headers['x-crm-brand']||DEFAULT_BRAND),selectedEvent:String(req.headers['x-crm-edition']||'')});return send(res,result.body,result.status||200);}
 if(hostedV5&&path.startsWith('/api/marketing/')&&!['/api/marketing/audience','/api/marketing/send-test','/api/marketing/schedule','/api/marketing/cancel','/api/marketing/batches','/api/marketing/report','/api/marketing/status'].includes(path))fail(409,'Use the brand email directory and SMTP campaign tools in CRM 5');
 if(hostedV5&&path==='/api/security/test-reset')fail(409,'Workspace reset is disabled in CRM 5');
 if(hostedV5&&path.startsWith('/api/marketing/')&&m==='POST'&&path!=='/api/marketing/audience'){const b=await body(req);const c=get('campaigns',b.id);if(!c||(c.brandId||DEFAULT_BRAND)!==v5Brand(u,req.headers['x-crm-brand']||DEFAULT_BRAND).id)fail(404,'Campaign not found in brand');if(['send-test','schedule'].some(x=>path.endsWith('/'+x))&&(b.deliveryProvider||c.deliveryProvider)!=='Hostinger SMTP')fail(409,'Use Hostinger SMTP for CRM 5 campaigns');req.crm5ParsedBody=b;}
