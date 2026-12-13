@@ -1,7 +1,7 @@
 const h = value => String(value ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const day = value => value ? new Date(value + "T12:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}) : "No deadline";
 const moneyDate = value => value ? new Date(value+"T12:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short"}) : "";
-const today = () => new Date().toISOString().slice(0,10);
+const today = () => {const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const o={};for(const x of p)o[x.type]=x.value;return o.year+"-"+o.month+"-"+o.day;};
 const uid = () => Math.random().toString(36).slice(2,10);
 const statuses = ["To Do","In Progress","Review","Done"];
 const priorities = ["Low","Medium","High","Urgent"];
@@ -22,7 +22,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   const crmBrandId=context.crmBrandId||"";
   const selectedEvent=context.selectedEvent||"";
   const user=context.user||{};
-  let data,tab="home",view="grid",statusFilter="All",search="",calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1),selectedDay="";
+  let data,tab="home",view="grid",statusFilter="All",search="",analyticsRange="30",calendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1),selectedDay="";
   let showNotifications=false,taskOverlay=null,brandOverlay=false,kpiOverlay=false,okrOverlay=false;
   let currentTask=null,comments=[],taskAttachments=[],activeTimer=null,postImage="";
   const req=async(path,method="GET",body)=>api("my-task-tracker"+(path?"/"+path:""),method,body);
@@ -76,9 +76,9 @@ export async function renderMyTaskTracker(root,api,context={}) {
     currentTask=data.tasks.find(t=>t.id===id);
     if(!currentTask)return;
     const result=await req("tasks/"+id);
-    currentTask=result.task;comments=result.comments||[];
-    const timer=await req("tasks/"+id+"/timer/status");
-    activeTimer=timer.active;
+    currentTask=result.task;comments=result.comments||[];taskAttachments=result.attachments||[];
+    const [timer,files]=await Promise.all([req("tasks/"+id+"/timer/status"),req("tasks/"+id+"/attachments")]);
+    activeTimer=timer.active;taskAttachments=files.attachments||[];
     render();
     root.querySelector(".mtt-detail-open")?.scrollIntoView({block:"nearest"});
   };
@@ -99,7 +99,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   };
   const calendar=()=>{
     const y=calendarMonth.getFullYear(),m=calendarMonth.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,last=new Date(y,m+1,0).getDate(),cells=Math.ceil((offset+last)/7)*7;
-    const days=Array.from({length:cells},(_,i)=>{const n=i-offset+1,d=new Date(y,m,n),date=d.toISOString().slice(0,10),inside=n>0&&n<=last,items=data.tasks.filter(t=>t.dueDate===date);return {date,label:d.getDate(),inside,items};});
+    const days=Array.from({length:cells},(_,i)=>{const n=i-offset+1,d=new Date(y,m,n),date=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"),inside=n>0&&n<=last,items=data.tasks.filter(t=>t.dueDate===date);return {date,label:d.getDate(),inside,items};});
     return `<section class="mtt-panel mtt-calendar"><div class="mtt-panel-head"><strong>Deadlines</strong><div class="mtt-calendar-nav"><button data-mtt="prev-month">‹</button><strong>${calendarMonth.toLocaleDateString(undefined,{month:"short",year:"numeric"})}</strong><button data-mtt="next-month">›</button></div></div><div class="mtt-calendar-grid"><div class="mtt-weekdays">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>`<span>${x}</span>`).join("")}</div><div class="mtt-days">${days.map(d=>`<button type="button" data-mtt="calendar-day" data-day="${d.date}" class="${d.inside?"":"outside"} ${d.date===today()?"today":""} ${selectedDay===d.date?"selected":""}" title="${d.items.length} deadline(s)"><span>${d.label}</span>${d.items.length?`<i>${d.items.length}</i>`:""}</button>`).join("")}</div></div>${selectedDay?`<div class="mtt-calendar-selected"><span>Showing deadlines for <strong>${h(day(selectedDay))}</strong></span>${button("Clear","clear-day","mtt-link")}</div>`:""}</section>`;
   };
   const home=()=>{
@@ -108,7 +108,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
     return `<div class="mtt-home-head"><div><span class="mtt-kicker">PERSONAL WORKSPACE</span><h1>Good ${new Date().getHours()<12?"morning":new Date().getHours()<18?"afternoon":"evening"}, <span>${h(data.viewerName)}</span></h1><p>${h(new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}))}</p></div>${button("＋ New task","new-task","mtt-primary")}</div>
     <div class="mtt-metrics-grid">${metric("To Do",s.toDo,"violet")}${metric("In Progress",s.inProgress,"cyan")}${metric("Done",s.done,"green")}${metric("Urgent",s.urgent,"red")}</div>
     <section class="mtt-panel mtt-composer"><div class="mtt-avatar">${h((data.viewerName||"R").slice(0,1).toUpperCase())}</div><form id="mtt-post-form"><textarea name="body" maxlength="2000" placeholder="What's on your mind?"></textarea><div class="mtt-composer-tools"><label class="mtt-file">▧ Add image<input type="file" id="mtt-post-image" accept="image/png,image/jpeg,image/webp"></label><span id="mtt-image-name"></span><button class="mtt-btn mtt-primary">➤ Post</button></div></form></section>
-    <div class="mtt-posts">${items.length?items.map(p=>`<article class="mtt-panel mtt-post"><p>${h(p.body)}</p>${p.imageDataUrl?`<img src="${p.imageDataUrl}" alt="Post attachment">`:""}<small>${h(new Date(p.createdAt).toLocaleString())}</small></article>`).join(""):'<p class="mtt-empty-line">No posts yet. Share something!</p>'}</div>
+    <div class="mtt-posts">${items.length?items.map(p=>`<article class="mtt-panel mtt-post"><p>${h(p.body)}</p>${p.imageDataUrl?`<img src="${p.imageDataUrl}" alt="Post attachment">`:""}<div class="mtt-post-footer"><small>${h(new Date(p.createdAt).toLocaleString())}</small>${button("Delete","delete-post","mtt-link",p.id)}</div></article>`).join(""):'<p class="mtt-empty-line">No posts yet. Share something!</p>'}</div>
     <div class="mtt-status-tabs">${["All","To Do","In Progress","Review","Done"].map(s=>`<button type="button" data-mtt="status" data-status="${s}" class="${statusFilter===s?"active":""}">${s==="All"?"All Tasks":s}</button>`).join("")}</div>
     ${calendar()}
     <div class="mtt-section-heading"><h3>My tasks</h3><div>${button("View all","tab-tasks","mtt-link")}</div></div>
@@ -127,7 +127,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
   };
   const statsPage=()=>{
     const s=data.summary,activity=s.activity||[],max=Math.max(1,...activity.map(x=>x.created+x.completed));
-    return `${heading("Analytics","Your personal productivity and task activity.")}<div class="mtt-metrics-grid">${metric("Completion",s.completion+"%","violet",s.done+" of "+s.total+" tasks")}${metric("Done",s.done,"green")}${metric("Overdue",s.overdue,"red")}${metric("This week",s.createdThisWeek,"cyan","Tasks created")}</div>
+    return `${heading("Analytics","Your personal productivity and task activity.",`<select id="mtt-analytics-range" aria-label="Analytics period"><option value="7" ${analyticsRange==="7"?"selected":""}>7 days</option><option value="30" ${analyticsRange==="30"?"selected":""}>30 days</option><option value="90" ${analyticsRange==="90"?"selected":""}>90 days</option><option value="all" ${analyticsRange==="all"?"selected":""}>All time</option></select>`)}<div class="mtt-metrics-grid">${metric("Completion",s.completion+"%","violet",s.done+" of "+s.total+" tasks")}${metric("Done",s.done,"green")}${metric("Overdue",s.overdue,"red")}${metric("This week",s.createdThisWeek,"cyan","Tasks created")}</div>
       <section class="mtt-panel mtt-score"><h3>Productivity score</h3><div class="mtt-score-number">${s.completion}<small>/100</small></div><div class="mtt-progress"><span style="width:${s.completion}%"></span></div><div class="mtt-score-grid"><div>Time logged<strong>${formatDuration(s.seconds)}</strong></div><div>Completion<strong>${s.weekRate}%</strong></div></div></section>
       <section class="mtt-panel"><h3>Status breakdown</h3><div class="mtt-breakdown">${(s.statusBreakdown||[]).map(x=>`<div><span>${h(x.status)}</span><b>${x.count}</b><i><em style="width:${s.total?x.count/s.total*100:0}%"></em></i></div>`).join("")}</div></section>
       <section class="mtt-panel"><h3>7-day activity</h3><div class="mtt-activity">${activity.map(x=>`<div class="mtt-activity-day"><div class="mtt-activity-bars"><i style="height:${x.created/max*100}%"></i><b style="height:${x.completed/max*100}%"></b></div><small>${h(x.label)}</small><span>${x.created+x.completed}</span></div>`).join("")}</div><div class="mtt-legend"><span>Created</span><span>Completed</span></div></section>
@@ -196,6 +196,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
         else if(action==="exec-tab"){execTab=b.dataset.tab;render();}
         else if(action==="toggle-notifications"){showNotifications=!showNotifications;render();}
         else if(action==="read-notice"){await req("notifications/"+id,"POST",{});if(b.dataset.task)await taskDetail(b.dataset.task);else await refresh();}
+        else if(action==="delete-post"){if(!confirm("Delete this post?"))return;await req("posts/"+id,"DELETE");await refresh();}
         else if(action==="prev-month"){calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1);render();}
         else if(action==="next-month"){calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()+1,1);render();}
         else if(action==="calendar-day"){selectedDay=b.dataset.day;statusFilter="All";tab="tasks";render();}
@@ -236,6 +237,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
     },{signal:controller.signal});
     root.addEventListener("change",async e=>{
       if(e.target.id==="mtt-status"){statusFilter=e.target.value;render();}
+      if(e.target.id==="mtt-analytics-range"){analyticsRange=e.target.value;try{const result=await req("analytics/"+analyticsRange);data.summary=result.summary;render();}catch(err){alert(err.message);}}
       if(e.target.id==="mtt-post-image"&&e.target.files?.[0]){
         const file=e.target.files[0];if(file.size>2_000_000){alert("Choose an image smaller than 2 MB.");e.target.value="";return;}
         const reader=new FileReader();reader.onload=()=>{postImage=String(reader.result||"");const label=root.querySelector("#mtt-image-name");if(label)label.textContent=file.name;};reader.readAsDataURL(file);
