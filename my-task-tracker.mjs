@@ -53,6 +53,17 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     CREATE INDEX IF NOT EXISTS my_tracker_tasks_owner ON my_tracker_tasks(owner_id,updated_at);
     CREATE INDEX IF NOT EXISTS my_tracker_tasks_assignee ON my_tracker_tasks(assignee_id,updated_at);
     CREATE INDEX IF NOT EXISTS my_tracker_tasks_due ON my_tracker_tasks(due_date,status);
+    CREATE TABLE IF NOT EXISTS my_tracker_attachments(
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES my_tracker_tasks(id) ON DELETE CASCADE,
+      uploader_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      data_url TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS my_tracker_attachments_task ON my_tracker_attachments(task_id,created_at);
     CREATE TABLE IF NOT EXISTS my_tracker_comments(
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL REFERENCES my_tracker_tasks(id) ON DELETE CASCADE,
@@ -141,6 +152,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
   const taskView = (row, viewerId) => {
     const commentCount = db.prepare("SELECT COUNT(*) AS n FROM my_tracker_comments WHERE task_id=?").get(row.id).n;
     const timeSeconds = db.prepare("SELECT COALESCE(SUM(CASE WHEN ended_at='' THEN max(0,CAST((julianday('now')-julianday(started_at))*86400 AS INTEGER)) ELSE seconds END),0) AS n FROM my_tracker_time_entries WHERE task_id=?").get(row.id).n;
+    const attachmentCount = db.prepare("SELECT COUNT(*) AS n FROM my_tracker_attachments WHERE task_id=?").get(row.id).n;
     return {
       id:row.id, ownerId:row.owner_id, ownerName:userName(row.owner_id),
       assigneeId:row.assignee_id||"", assigneeName:row.assignee_id?userName(row.assignee_id):"",
@@ -148,7 +160,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
       description:row.description, status:row.status, priority:row.priority,
       startDate:row.start_date, dueDate:row.due_date, sortOrder:row.sort_order,
       createdAt:row.created_at, updatedAt:row.updated_at, completedAt:row.completed_at,
-      commentCount, timeSeconds, access:row.owner_id===viewerId?"owner":"assignee"
+      commentCount, attachmentCount, timeSeconds, access:row.owner_id===viewerId?"owner":"assignee"
     };
   };
   const listTasks = (u,crmBrandId="") => {
@@ -202,14 +214,20 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     }
     return {title,description,status,priority,startDate,dueDate,brandId,eventId,assigneeId};
   };
+  const attachments = (u,taskId,crmBrandId="") => {
+    visibleTask(u,taskId,crmBrandId);
+    return db.prepare("SELECT id,task_id,uploader_id,file_name,mime_type,size_bytes,data_url,created_at FROM my_tracker_attachments WHERE task_id=? ORDER BY created_at")
+      .all(taskId).map(a=>({id:a.id,taskId:a.task_id,uploaderId:a.uploader_id,uploaderName:userName(a.uploader_id),fileName:a.file_name,mimeType:a.mime_type,sizeBytes:a.size_bytes,dataUrl:a.data_url,createdAt:a.created_at}));
+  };
   const comments = (u,taskId,crmBrandId="") => {
     visibleTask(u,taskId,crmBrandId);
     return db.prepare("SELECT c.id,c.task_id,c.user_id,c.body,c.created_at FROM my_tracker_comments c WHERE c.task_id=? ORDER BY c.created_at")
       .all(taskId).map(c=>({id:c.id,taskId:c.task_id,userId:c.user_id,userName:userName(c.user_id),body:c.body,createdAt:c.created_at}));
   };
   const analytics = (tasks,ownerId,days=30) => {
-    const cutoff = new Date(Date.now()-days*86400000).toISOString().slice(0,10);
-    const owned = tasks.filter(t=>t.ownerId===ownerId);
+    const cutoff = days===0 ? "0000-01-01" : new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+    const allOwned = tasks.filter(t=>t.ownerId===ownerId);
+    const owned = days===0 ? allOwned : allOwned.filter(t=>t.createdAt.slice(0,10)>=cutoff);
     const active = owned.filter(t=>t.status!=="Done");
     const done = owned.filter(t=>t.status==="Done");
     const today = new Date().toISOString().slice(0,10);
@@ -258,7 +276,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
   function handleTask(u,id,method,b,crmBrandId) {
     if(method==="GET") {
       const row=visibleTask(u,id,crmBrandId);
-      return {task:taskView(row,u.id),comments:comments(u,id,crmBrandId)};
+      return {task:taskView(row,u.id),comments:comments(u,id,crmBrandId),attachments:attachments(u,id,crmBrandId)};
     }
     if(method==="PUT") {
       const old=visibleTask(u,id,crmBrandId);
@@ -292,6 +310,13 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const crmBrandId=String(headers.crmBrandId||"");
     const requireOwner=()=>{if(!canOwnTracker(u))fail(403,"Only the personal tracker owner can manage this workspace");};
     if(!parts.length && method==="GET") return {status:200,body:bootstrap(u,crmBrandId,String(headers.selectedEvent||""))};
+    if(parts[0]==="analytics") {
+      if(method!=="GET" || !canOwnTracker(u)) fail(403,"Personal analytics are available only to the tracker owner");
+      const days=parts[1]==="all"?0:Number(parts[1]);
+      if(![0,7,30,90].includes(days)) fail(400,"Choose 7, 30, 90 or all-time analytics");
+      const tasks=listTasks(u,crmBrandId);
+      return {status:200,body:{summary:analytics(tasks,u.id,days),days}};
+    }
     if(parts[0]==="brands") {
       if(parts.length===1&&method==="POST") {
         requireOwner();
@@ -346,6 +371,30 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
           return {status:201,body:{id:commentId,taskId:id,userId:u.id,userName:userName(u.id),body,createdAt:time}};
         }
         fail(405,"Unsupported comments operation");
+      }
+      if(parts[2]==="attachments") {
+        const task=visibleTask(u,id,crmBrandId);
+        if(parts.length===3 && method==="GET") return {status:200,body:{attachments:attachments(u,id,crmBrandId)}};
+        if(parts.length===3 && method==="POST") {
+          const b=await readBody(),fileName=text(b.fileName,"File name",180,true).replace(/[\\/\\\\]/g,"_");
+          const mimeType=text(b.mimeType,"File type",80,true),dataUrl=text(b.dataUrl,"File data",2_850_000,true);
+          const allowed=new Set(["image/png","image/jpeg","image/webp","application/pdf"]);
+          if(!allowed.has(mimeType)) fail(400,"Attach a PNG, JPEG, WebP or PDF file");
+          const match=dataUrl.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/);
+          if(!match||match[1]!==mimeType) fail(400,"Invalid attachment data");
+          const sizeBytes=Buffer.from(match[2],"base64").length;
+          if(!sizeBytes||sizeBytes>2_000_000) fail(413,"Attachments must be 2 MB or smaller");
+          const attachmentId=randomUUID(),time=now();
+          tx(()=>db.prepare("INSERT INTO my_tracker_attachments VALUES(?,?,?,?,?,?,?,?,?)").run(attachmentId,id,u.id,fileName,mimeType,sizeBytes,dataUrl,time));
+          return {status:201,body:{id:attachmentId,taskId:id,fileName,mimeType,sizeBytes,createdAt:time}};
+        }
+        if(parts[3] && method==="DELETE") {
+          const row=db.prepare("SELECT * FROM my_tracker_attachments WHERE id=? AND task_id=?").get(parts[3],id);
+          if(!row || (task.owner_id!==u.id && row.uploader_id!==u.id)) fail(404,"Attachment not found");
+          db.prepare("DELETE FROM my_tracker_attachments WHERE id=? AND task_id=?").run(parts[3],id);
+          return {status:200,body:{ok:true}};
+        }
+        fail(405,"Unsupported attachment operation");
       }
       if(parts[2]==="timer") {
         const task=visibleTask(u,id,crmBrandId);
