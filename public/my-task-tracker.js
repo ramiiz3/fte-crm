@@ -16,6 +16,7 @@ const icon = name => ({
 export async function renderMyTaskTracker(root,api,context={}) {
   const oldController=root._myTrackerController;
   if(oldController) oldController.abort();
+  root._myTrackerBound=false;
   const controller=new AbortController();root._myTrackerController=controller;
   const events=context.events||[];
   const crmBrandId=context.crmBrandId||"";
@@ -170,7 +171,7 @@ export async function renderMyTaskTracker(root,api,context={}) {
         else if(action==="view"){view=b.dataset.view;render();}
         else if(action==="status"){statusFilter=b.dataset.status;selectedDay="";tab="tasks";render();}
         else if(action==="new-task"){taskOverlay={};render();}
-        else if(action==="edit-task"){const t=data.tasks.find(x=>x.id===id);if(t){taskOverlay=t;currentTask=null;render();}}
+        else if(action==="edit-task"||action==="task-menu"){const t=data.tasks.find(x=>x.id===id);if(t){taskOverlay=t;currentTask=null;render();}}
         else if(action==="open-task"){await taskDetail(id);}
         else if(action==="close-overlay"){taskOverlay=null;brandOverlay=false;kpiOverlay=false;okrOverlay=false;render();}
         else if(action==="close-detail"){currentTask=null;render();}
