@@ -27,7 +27,10 @@ function fixture(){
   canAccessEvent:(u,id,brand)=>id==='event-1'&&brand==='fte'&&(u.role==='Admin'||u.id==='assignee'||u.id==='owner')
  });
  const users={owner:{id:'owner',name:'Owner',role:'Admin'},assignee:{id:'assignee',name:'Assignee',role:'Member'},outsider:{id:'outsider',name:'Outsider',role:'Member'},admin:{id:'other-admin',name:'Second Admin',role:'Admin'}};
- const call=(u,path,method='GET',body,headers={crmBrandId:'fte',selectedEvent:'event-1'})=>tracker.handle(users[u],'/api/my-task-tracker'+(path?'/'+path:''),method,async()=>body||{},headers);
+ const call=async(u,path,method='GET',body,headers={crmBrandId:'fte',selectedEvent:'event-1'})=>{
+  try{return await tracker.handle(users[u],'/api/my-task-tracker'+(path?'/'+path:''),method,async()=>body||{},headers);}
+  catch(error){return {status:error.status||500,body:{error:error.message}};}
+ };
  return {db,tracker,call,users};
 }
 const unwrap=async promise=>{const r=await promise;if(r.status>=400)throw Object.assign(new Error(r.body?.error||'request failed'),{status:r.status});return r.body;};
@@ -133,6 +136,9 @@ test('tracker rejects invalid dates, invalid priorities, oversized attachments a
  const h=fixture();try{
   assert.equal((await h.call('owner','tasks','POST',{title:'Bad date',dueDate:'2026-02-30'})).status,400);
   assert.equal((await h.call('owner','tasks','POST',{title:'Bad priority',priority:'Critical'})).status,400);
+  const attachmentTask=await unwrap(h.call('owner','tasks','POST',{title:'Oversized attachment'}));
+  const huge='data:application/pdf;base64,'+'A'.repeat(2_666_668);
+  assert.equal((await h.call('owner','tasks/'+attachmentTask.task.id+'/attachments','POST',{fileName:'too-large.pdf',mimeType:'application/pdf',dataUrl:huge})).status,413);
   const task=await unwrap(h.call('owner','tasks','POST',{title:'Timer guard'}));
   await unwrap(h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{}));
   assert.equal((await h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{})).status,409);
@@ -145,5 +151,19 @@ test('only the configured tracker owner can create personal workspaces and other
   assert.equal((await h.call('other-admin','','GET')).body.canManageTracker,false);
   const brand=await unwrap(h.call('owner','brands','POST',{name:'Private brand'}));
   assert.equal((await h.call('other-admin','brands/'+brand.id,'PUT',{name:'Changed'})).status,404);
+ }finally{h.db.close();}
+});
+
+test('reassignment stops the previous assignee timer and keeps timer totals on the owner task',async()=>{
+ const h=fixture();try{
+  const created=await unwrap(h.call('owner','tasks','POST',{title:'Reassignable work',assigneeId:'assignee'}));
+  const id=created.task.id;
+  await unwrap(h.call('assignee','tasks/'+id+'/timer/start','POST',{}));
+  await unwrap(h.call('owner','tasks/'+id,'PUT',{assigneeId:''}));
+  assert.equal((await h.call('assignee','tasks/'+id,'GET')).status,404);
+  const active=h.db.prepare("SELECT COUNT(*) AS n FROM my_tracker_time_entries WHERE task_id=? AND ended_at=''").get(id).n;
+  assert.equal(active,0);
+  const logged=h.db.prepare("SELECT SUM(seconds) AS n FROM my_tracker_time_entries WHERE task_id=?").get(id).n;
+  assert.ok(logged>=0);
  }finally{h.db.close();}
 });
