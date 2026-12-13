@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {installMyTaskTracker} from './my-task-tracker.mjs';
 
-function fixture(){
+function fixture(legacyBrandSchema=false){
  const db=new DatabaseSync(':memory:');
  db.exec('PRAGMA foreign_keys=ON');
  db.exec(`
@@ -20,6 +20,11 @@ function fixture(){
  db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run('owner','event-1');
  db.prepare('INSERT INTO v5_event_access VALUES(?,?)').run('assignee','event-1');
  db.prepare('INSERT INTO crm_team_tasks VALUES(?,?)').run('existing-team-task','Existing CRM Team Task');
+ if(legacyBrandSchema) db.exec(`CREATE TABLE my_tracker_brands(
+  id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(owner_id,name)
+ );`);
  const active=new Set(['owner','assignee','outsider','other-admin']);
  const tracker=installMyTaskTracker(db,{
   isActiveUser:id=>active.has(id),
@@ -184,5 +189,40 @@ test('reassignment stops the previous assignee timer and keeps timer totals on t
   assert.equal(active,0);
   const logged=h.db.prepare("SELECT SUM(seconds) AS n FROM my_tracker_time_entries WHERE task_id=?").get(id).n;
   assert.ok(logged>=0);
+ }finally{h.db.close();}
+});
+
+test('brand logos upload, persist through edits, and can be removed safely',async()=>{
+ const h=fixture();try{
+  const logo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jR8AAAAASUVORK5CYII=';
+  const brand=await unwrap(h.call('owner','brands','POST',{name:'FutureTech Expo',description:'Main workspace',logoDataUrl:logo}));
+  let state=await unwrap(h.call('owner','','GET'));
+  assert.equal(state.brands[0].logoDataUrl,logo);
+  await unwrap(h.call('owner','brands/'+brand.id,'PUT',{description:'Updated workspace details'}));
+  state=await unwrap(h.call('owner','','GET'));
+  assert.equal(state.brands[0].logoDataUrl,logo,'editing text must retain the current logo');
+  await unwrap(h.call('owner','brands/'+brand.id,'PUT',{clearLogo:true}));
+  state=await unwrap(h.call('owner','','GET'));
+  assert.equal(state.brands[0].logoDataUrl,'','clear logo must persist');
+  assert.equal((await h.call('other-admin','brands/'+brand.id,'PUT',{logoDataUrl:logo})).status,404);
+ }finally{h.db.close();}
+});
+
+test('brand logo upload rejects invalid image data and files over 1 MB',async()=>{
+ const h=fixture();try{
+  assert.equal((await h.call('owner','brands','POST',{name:'Bad logo',logoDataUrl:'data:image/svg+xml;base64,PHN2Zz4='})).status,400);
+  const large='data:image/png;base64,iVBORw0KGgo'+'A'.repeat(1_400_000);
+  assert.equal((await h.call('owner','brands','POST',{name:'Large logo',logoDataUrl:large})).status,413);
+  assert.equal((await h.call('owner','','GET')).body.brands.length,0);
+ }finally{h.db.close();}
+});
+
+test('existing tracker databases migrate the brand logo column without losing stored brands',async()=>{
+ const h=fixture(true);try{
+  const created=await unwrap(h.call('owner','brands','POST',{name:'Legacy brand',description:'Keep me'}));
+  const columns=h.db.prepare('PRAGMA table_info(my_tracker_brands)').all().map(x=>x.name);
+  assert.ok(columns.includes('logo_data_url'));
+  const row=h.db.prepare('SELECT name,description,logo_data_url FROM my_tracker_brands WHERE id=?').get(created.id);
+  assert.deepEqual(row,{name:'Legacy brand',description:'Keep me',logo_data_url:''});
  }finally{h.db.close();}
 });
