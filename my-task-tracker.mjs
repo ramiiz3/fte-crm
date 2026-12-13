@@ -22,7 +22,7 @@ const fail = (status, message) => { throw Object.assign(new Error(message), {sta
 const activeStatus = (status) => STATUSES.includes(status) ? status : fail(400, "Invalid task status");
 const activePriority = (priority) => PRIORITIES.includes(priority) ? priority : fail(400, "Invalid task priority");
 
-export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTracker = u => u.role === "Admin" || u.role === "CEO", canAccessEvent = () => true, now = stamp} = {}) {
+export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTracker = u => u.role === "Admin", canAccessEvent = () => true, now = stamp} = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS my_tracker_brands(
       id TEXT PRIMARY KEY,
@@ -284,11 +284,26 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
         const keys=Object.keys(b||{});
         if(keys.length!==1||keys[0]!=="status") fail(403,"Assigned teammates can only update task status; the owner manages task details");
         const status=activeStatus(b.status);
-        tx(()=>{db.prepare("UPDATE my_tracker_tasks SET status=?,completed_at=?,updated_at=? WHERE id=?").run(status,status==="Done"?now():"",now(),id);notify(old.owner_id,u.id,id,"status","Task status updated by "+userName(u.id));});
+        tx(()=>{
+          if(status==="Done"){
+            for(const entry of db.prepare("SELECT * FROM my_tracker_time_entries WHERE task_id=? AND ended_at=''").all(id)){
+              const end=now(),seconds=Math.max(0,Math.round((Date.parse(end)-Date.parse(entry.started_at))/1000));
+              db.prepare("UPDATE my_tracker_time_entries SET ended_at=?,seconds=? WHERE id=?").run(end,seconds,entry.id);
+            }
+          }
+          db.prepare("UPDATE my_tracker_tasks SET status=?,completed_at=?,updated_at=? WHERE id=?").run(status,status==="Done"?now():"",now(),id);
+          notify(old.owner_id,u.id,id,"status","Task status updated by "+userName(u.id));
+        });
         return {task:taskView(visibleTask(u,id,crmBrandId),u.id)};
       }
       const value=taskInput(u,b||{},old,crmBrandId);
       tx(()=>{
+        if(value.status==="Done"){
+          for(const entry of db.prepare("SELECT * FROM my_tracker_time_entries WHERE task_id=? AND ended_at=''").all(id)){
+            const end=now(),seconds=Math.max(0,Math.round((Date.parse(end)-Date.parse(entry.started_at))/1000));
+            db.prepare("UPDATE my_tracker_time_entries SET ended_at=?,seconds=? WHERE id=?").run(end,seconds,entry.id);
+          }
+        }
         db.prepare("UPDATE my_tracker_tasks SET assignee_id=?,brand_id=?,event_id=?,title=?,description=?,status=?,priority=?,start_date=?,due_date=?,updated_at=?,completed_at=? WHERE id=?")
           .run(value.assigneeId||null,value.brandId||null,value.eventId,value.title,value.description,value.status,value.priority,value.startDate,value.dueDate,now(),value.status==="Done"?(old.completed_at||now()):"",id);
         if(value.assigneeId!==old.assignee_id){
@@ -411,6 +426,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
         if(method!=="POST")fail(405,"Unsupported timer operation");
         const b=await readBody();
         if(parts[3]==="start") {
+          if(task.status==="Done")fail(409,"Completed tasks cannot be timed. Reopen the task first.");
           const already=db.prepare("SELECT id,task_id FROM my_tracker_time_entries WHERE user_id=? AND ended_at=''").get(u.id);
           if(already)fail(409,"You already have an active timer. Stop it before starting another.");
           const entryId=randomUUID(),time=now();
@@ -455,6 +471,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
         const b=await readBody(),title=text(b.title,"Objective",200,true),description=text(b.description,"Description",3000),period=text(b.period,"Period",60),progress=Number(b.progress||0);
         if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,"Progress must be between 0 and 100");
         const status=text(b.status||"On track","Status",40),dueDate=date(b.dueDate,"due date"),id=randomUUID(),time=now();
+        if(!["On track","At risk","Off track","Completed"].includes(status))fail(400,"Invalid OKR status");
         tx(()=>db.prepare("INSERT INTO my_tracker_okrs VALUES(?,?,?,?,?,?,?,?,?,?)").run(id,u.id,title,description,period,progress,status,dueDate,time,time));
         return {status:201,body:{id,title,description,period,progress,status,dueDate,createdAt:time}};
       }
@@ -465,6 +482,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
         const b=await readBody(),title=text(b.title??old.title,"Objective",200,true),description=text(b.description??old.description,"Description",3000),period=text(b.period??old.period,"Period",60),progress=Number(b.progress??old.progress);
         if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,"Progress must be between 0 and 100");
         const status=text(b.status??old.status,"Status",40),dueDate=date(b.dueDate??old.due_date,"due date");
+        if(!["On track","At risk","Off track","Completed"].includes(status))fail(400,"Invalid OKR status");
         tx(()=>db.prepare("UPDATE my_tracker_okrs SET title=?,description=?,period=?,progress=?,status=?,due_date=?,updated_at=? WHERE id=? AND owner_id=?").run(title,description,period,progress,status,dueDate,now(),id,u.id));
         return {status:200,body:{ok:true}};
       }
