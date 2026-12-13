@@ -154,7 +154,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTrack
     const timeSeconds = db.prepare("SELECT COALESCE(SUM(CASE WHEN ended_at='' THEN max(0,CAST((julianday('now')-julianday(started_at))*86400 AS INTEGER)) ELSE seconds END),0) AS n FROM my_tracker_time_entries WHERE task_id=?").get(row.id).n;
     const attachmentCount = db.prepare("SELECT COUNT(*) AS n FROM my_tracker_attachments WHERE task_id=?").get(row.id).n;
     return {
-      id:row.id, ownerId:row.owner_id, ownerName:userName(row.owner_id),
+      id:row.id, ownerId:row.owner_id, ownerName:userName(row.owner_id), brandName:row.brand_id?db.prepare("SELECT name FROM my_tracker_brands WHERE id=? AND owner_id=?").get(row.brand_id,row.owner_id)?.name||"": "",
       assigneeId:row.assignee_id||"", assigneeName:row.assignee_id?userName(row.assignee_id):"",
       brandId:row.brand_id||"", eventId:row.event_id||"", title:row.title,
       description:row.description, status:row.status, priority:row.priority,
