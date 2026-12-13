@@ -23,6 +23,7 @@ function fixture(){
  const active=new Set(['owner','assignee','outsider','other-admin']);
  const tracker=installMyTaskTracker(db,{
   isActiveUser:id=>active.has(id),
+  canOwnTracker:u=>u.id==='owner',
   canAccessEvent:(u,id,brand)=>id==='event-1'&&brand==='fte'&&(u.role==='Admin'||u.id==='assignee'||u.id==='owner')
  });
  const users={owner:{id:'owner',name:'Owner',role:'Admin'},assignee:{id:'assignee',name:'Assignee',role:'Member'},outsider:{id:'outsider',name:'Outsider',role:'Member'},admin:{id:'other-admin',name:'Second Admin',role:'Admin'}};
@@ -119,7 +120,11 @@ test('attachments are isolated to tasks and only visible to task participants',a
   assert.equal(list.attachments.length,1);
   assert.equal(list.attachments[0].dataUrl,payload);
   assert.equal((await h.call('outsider','tasks/'+id+'/attachments','GET')).status,404);
-  assert.equal((await h.call('assignee','tasks/'+id+'/attachments/'+saved.id,'DELETE')).status,200);
+  assert.equal((await h.call('assignee','tasks/'+id+'/attachments/'+saved.id,'DELETE')).status,404);
+  const ownFile=await unwrap(h.call('assignee','tasks/'+id+'/attachments','POST',{fileName:'assignee-notes.pdf',mimeType:'application/pdf',dataUrl:payload}));
+  assert.equal((await h.call('assignee','tasks/'+id+'/attachments/'+ownFile.id,'DELETE')).status,200);
+  assert.equal((await h.call('owner','tasks/'+id+'/attachments','GET')).body.attachments.length,1);
+  assert.equal((await h.call('owner','tasks/'+id+'/attachments/'+saved.id,'DELETE')).status,200);
   assert.equal((await h.call('owner','tasks/'+id+'/attachments','GET')).body.attachments.length,0);
  }finally{h.db.close();}
 });
@@ -131,5 +136,14 @@ test('tracker rejects invalid dates, invalid priorities, oversized attachments a
   const task=await unwrap(h.call('owner','tasks','POST',{title:'Timer guard'}));
   await unwrap(h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{}));
   assert.equal((await h.call('owner','tasks/'+task.task.id+'/timer/start','POST',{})).status,409);
+ }finally{h.db.close();}
+});
+
+test('only the configured tracker owner can create personal workspaces and other admins see no private data',async()=>{
+ const h=fixture();try{
+  assert.equal((await h.call('other-admin','brands','POST',{name:'Other admin workspace'})).status,403);
+  assert.equal((await h.call('other-admin','','GET')).body.canManageTracker,false);
+  const brand=await unwrap(h.call('owner','brands','POST',{name:'Private brand'}));
+  assert.equal((await h.call('other-admin','brands/'+brand.id,'PUT',{name:'Changed'})).status,404);
  }finally{h.db.close();}
 });
