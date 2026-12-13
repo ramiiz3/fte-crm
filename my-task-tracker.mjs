@@ -22,7 +22,7 @@ const fail = (status, message) => { throw Object.assign(new Error(message), {sta
 const activeStatus = (status) => STATUSES.includes(status) ? status : fail(400, "Invalid task status");
 const activePriority = (priority) => PRIORITIES.includes(priority) ? priority : fail(400, "Invalid task priority");
 
-export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEvent = () => true, now = stamp} = {}) {
+export function installMyTaskTracker(db, {isActiveUser = () => true, canOwnTracker = u => u.role === "Admin" || u.role === "CEO", canAccessEvent = () => true, now = stamp} = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS my_tracker_brands(
       id TEXT PRIMARY KEY,
@@ -247,7 +247,9 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     const kpis=db.prepare("SELECT * FROM my_tracker_kpis WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(k=>({id:k.id,name:k.name,unit:k.unit,target:k.target,current:k.current,period:k.period,createdAt:k.created_at}));
     const okrs=db.prepare("SELECT * FROM my_tracker_okrs WHERE owner_id=? ORDER BY created_at DESC").all(u.id).map(o=>({id:o.id,title:o.title,description:o.description,period:o.period,progress:o.progress,status:o.status,dueDate:o.due_date,createdAt:o.created_at}));
     const posts=db.prepare("SELECT * FROM my_tracker_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 30").all(u.id).map(p=>({id:p.id,body:p.body,imageDataUrl:p.image_data_url,createdAt:p.created_at}));
-    const notifications=db.prepare("SELECT n.*,u.name AS actor_name FROM my_tracker_notifications n LEFT JOIN users u ON u.id=n.actor_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50").all(u.id).map(n=>({id:n.id,taskId:n.task_id||"",kind:n.kind,message:n.message,actorName:n.actor_name||"CRM",createdAt:n.created_at,read:!!n.read_at}));
+    const notifications=db.prepare("SELECT n.*,u.name AS actor_name,t.owner_id AS task_owner_id,t.assignee_id AS task_assignee_id,t.event_id AS task_event_id FROM my_tracker_notifications n LEFT JOIN users u ON u.id=n.actor_id LEFT JOIN my_tracker_tasks t ON t.id=n.task_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 100").all(u.id)
+      .filter(n=>!n.task_id || (n.task_owner_id===u.id || n.task_assignee_id===u.id) && (!n.task_event_id || canAccessEvent(u,n.task_event_id,crmBrandId)))
+      .slice(0,50).map(n=>({id:n.id,taskId:n.task_id||"",kind:n.kind,message:n.message,actorName:n.actor_name||"CRM",createdAt:n.created_at,read:!!n.read_at}));
     const own=tasks.filter(t=>t.ownerId===u.id);
     return {tasks,brands,team,kpis,okrs,posts,notifications,summary:analytics(own,u.id,30),crmBrandId,selectedEvent,viewerId:u.id,viewerName:u.name};
   };
@@ -287,9 +289,11 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     const route=path.slice(prefix.length).replace(/^\\/+|\\/+$/g,"");
     const parts=route?route.split("/"): [];
     const crmBrandId=String(headers.crmBrandId||"");
+    const requireOwner=()=>{if(!canOwnTracker(u))fail(403,"Only the personal tracker owner can manage this workspace");};
     if(!parts.length && method==="GET") return {status:200,body:bootstrap(u,crmBrandId,String(headers.selectedEvent||""))};
     if(parts[0]==="brands") {
       if(parts.length===1&&method==="POST") {
+        requireOwner();
         const b=await readBody(),name=text(b.name,"Workspace name",100,true),description=text(b.description,"Description",1000);
         const id=randomUUID(),time=now();
         try{tx(()=>db.prepare("INSERT INTO my_tracker_brands VALUES(?,?,?,?,?,?)").run(id,u.id,name,description,time,time));}
@@ -300,12 +304,14 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       const old=db.prepare("SELECT * FROM my_tracker_brands WHERE id=? AND owner_id=?").get(id,u.id);
       if(!old)fail(404,"Workspace not found");
       if(method==="PUT") {
+        requireOwner();
         const b=await readBody(),name=text(b.name??old.name,"Workspace name",100,true),description=text(b.description??old.description,"Description",1000);
         try{tx(()=>db.prepare("UPDATE my_tracker_brands SET name=?,description=?,updated_at=? WHERE id=? AND owner_id=?").run(name,description,now(),id,u.id));}
         catch(e){if(/UNIQUE|constraint/i.test(e.message))fail(409,"A workspace with that name already exists");throw e;}
         return {status:200,body:{ok:true}};
       }
       if(method==="DELETE") {
+        requireOwner();
         const count=db.prepare("SELECT COUNT(*) AS n FROM my_tracker_tasks WHERE owner_id=? AND brand_id=?").get(u.id,id).n;
         if(count)fail(409,"Move the workspace tasks to another workspace before deleting it");
         tx(()=>db.prepare("DELETE FROM my_tracker_brands WHERE id=? AND owner_id=?").run(id,u.id));
@@ -316,6 +322,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     if(parts[0]==="tasks") {
       const id=parts[1];
       if(!id && method==="POST") {
+        requireOwner();
         const b=await readBody(),value=taskInput(u,b||{},null,crmBrandId),taskId=randomUUID(),time=now();
         tx(()=>{
           db.prepare("INSERT INTO my_tracker_tasks(id,owner_id,assignee_id,brand_id,event_id,title,description,status,priority,start_date,due_date,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -368,6 +375,7 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
     }
     if(parts[0]==="kpis") {
       if(parts.length===1&&method==="POST") {
+        requireOwner();
         const b=await readBody(),name=text(b.name,"KPI name",150,true),unit=text(b.unit,"Unit",40),target=Number(b.target),current=Number(b.current||0);
         if(!Number.isFinite(target)||target<=0||!Number.isFinite(current)||current<0)fail(400,"Enter a positive target and a valid current value");
         const id=randomUUID(),time=now();tx(()=>db.prepare("INSERT INTO my_tracker_kpis VALUES(?,?,?,?,?,?,?,?,?)").run(id,u.id,name,unit,target,current,text(b.period,"Period",60),time,time));
@@ -376,16 +384,18 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       const id=parts[1];if(!id)fail(404,"KPI not found");
       const old=db.prepare("SELECT * FROM my_tracker_kpis WHERE id=? AND owner_id=?").get(id,u.id);if(!old)fail(404,"KPI not found");
       if(method==="PUT") {
+        requireOwner();
         const b=await readBody(),name=text(b.name??old.name,"KPI name",150,true),unit=text(b.unit??old.unit,"Unit",40),target=Number(b.target??old.target),current=Number(b.current??old.current);
         if(!Number.isFinite(target)||target<=0||!Number.isFinite(current)||current<0)fail(400,"Enter a positive target and a valid current value");
         tx(()=>db.prepare("UPDATE my_tracker_kpis SET name=?,unit=?,target=?,current=?,period=?,updated_at=? WHERE id=? AND owner_id=?").run(name,unit,target,current,text(b.period??old.period,"Period",60),now(),id,u.id));
         return {status:200,body:{ok:true}};
       }
-      if(method==="DELETE"){db.prepare("DELETE FROM my_tracker_kpis WHERE id=? AND owner_id=?").run(id,u.id);return {status:200,body:{ok:true}};}
+      if(method==="DELETE"){requireOwner();db.prepare("DELETE FROM my_tracker_kpis WHERE id=? AND owner_id=?").run(id,u.id);return {status:200,body:{ok:true}};}
       fail(405,"Unsupported KPI operation");
     }
     if(parts[0]==="okrs") {
       if(parts.length===1&&method==="POST") {
+        requireOwner();
         const b=await readBody(),title=text(b.title,"Objective",200,true),description=text(b.description,"Description",3000),period=text(b.period,"Period",60),progress=Number(b.progress||0);
         if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,"Progress must be between 0 and 100");
         const status=text(b.status||"On track","Status",40),dueDate=date(b.dueDate,"due date"),id=randomUUID(),time=now();
@@ -395,17 +405,19 @@ export function installMyTaskTracker(db, {isActiveUser = () => true, canAccessEv
       const id=parts[1];if(!id)fail(404,"Objective not found");
       const old=db.prepare("SELECT * FROM my_tracker_okrs WHERE id=? AND owner_id=?").get(id,u.id);if(!old)fail(404,"Objective not found");
       if(method==="PUT") {
+        requireOwner();
         const b=await readBody(),title=text(b.title??old.title,"Objective",200,true),description=text(b.description??old.description,"Description",3000),period=text(b.period??old.period,"Period",60),progress=Number(b.progress??old.progress);
         if(!Number.isInteger(progress)||progress<0||progress>100)fail(400,"Progress must be between 0 and 100");
         const status=text(b.status??old.status,"Status",40),dueDate=date(b.dueDate??old.due_date,"due date");
         tx(()=>db.prepare("UPDATE my_tracker_okrs SET title=?,description=?,period=?,progress=?,status=?,due_date=?,updated_at=? WHERE id=? AND owner_id=?").run(title,description,period,progress,status,dueDate,now(),id,u.id));
         return {status:200,body:{ok:true}};
       }
-      if(method==="DELETE"){db.prepare("DELETE FROM my_tracker_okrs WHERE id=? AND owner_id=?").run(id,u.id);return {status:200,body:{ok:true}};}
+      if(method==="DELETE"){requireOwner();db.prepare("DELETE FROM my_tracker_okrs WHERE id=? AND owner_id=?").run(id,u.id);return {status:200,body:{ok:true}};}
       fail(405,"Unsupported OKR operation");
     }
     if(parts[0]==="posts") {
       if(parts.length===1&&method==="POST") {
+        requireOwner();
         const b=await readBody(),body=text(b.body,"Post",2000,true),imageDataUrl=text(b.imageDataUrl,"Image",3_000_000);
         if(imageDataUrl && !/^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl))fail(400,"Use a PNG, JPEG or WebP image");
         const id=randomUUID(),time=now();tx(()=>db.prepare("INSERT INTO my_tracker_posts VALUES(?,?,?,?,?)").run(id,u.id,body,imageDataUrl,time));
